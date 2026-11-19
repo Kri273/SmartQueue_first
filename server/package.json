@@ -1,0 +1,17 @@
+{
+  "name": "smartqueue-server",
+  "version": "1.0.0",
+  "description": "SmartQueue backend API",
+  "main": "app.js",
+  "scripts": {
+    "start": "node app.js",
+    "dev": "nodemon app.js"
+  },
+  "dependencies": {
+    "express": "^4.21.0",
+    "cors": "^2.8.5"
+  },
+  "devDependencies": {
+    "nodemon": "^3.1.0"
+  }
+}
