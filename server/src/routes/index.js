@@ -1,5 +1,5 @@
 const express = require("express");
-const db = require("../../database");
+const prisma = require("../utils/prisma");
 
 const router = express.Router();
 
@@ -13,7 +13,7 @@ router.get("/", (req, res) => {
 
 router.get("/health/database", async (req, res) => {
   try {
-    await db.query("SELECT 1");
+    await prisma.$queryRaw`SELECT 1`;
     res.json({ database: "connected" });
   } catch (error) {
     res.status(503).json({

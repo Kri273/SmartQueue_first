@@ -19,16 +19,14 @@ npm ci
 
 ## 2. Configure the database
 
-Create `server/.env` locally and enter your own values. The health endpoint
-uses the `DB_*` settings, which should point to the same database as `DATABASE_URL`.
+Create `server/.env` locally and enter your own values. The API and database
+health endpoint use the same Prisma connection configured by `DATABASE_URL`.
 
 | Variable | Value |
 |---|---|
 | `DATABASE_URL` | PostgreSQL connection URL, including the database name |
 | `JWT_SECRET` | A randomly generated secret |
 | `PORT` | API port, defaults to `5101` |
-| `DB_HOST`, `DB_PORT` | Host and port of the same PostgreSQL instance |
-| `DB_NAME`, `DB_USER`, `DB_PASSWORD` | Database name and local PostgreSQL credentials |
 
 Use Node.js to generate a secret locally.
 

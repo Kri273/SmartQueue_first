@@ -1,5 +1,15 @@
 const prisma = require("../utils/prisma");
-const dashboardController = require("./dashboardController");
+const bookingService = require("../services/bookingService");
+const { readAvailabilityQuery, sendBookingError } = require("./bookingResponses");
+
+const businessNotFound = { message: "Business page not found." };
+
+function findBookingBusiness(slug) {
+  return prisma.business.findUnique({
+    where: { slug },
+    select: { id: true, timezone: true },
+  });
+}
 
 async function getBusinessPage(req, res) {
   try {
@@ -26,7 +36,7 @@ async function getBusinessPage(req, res) {
     });
 
     if (!business) {
-      return res.status(404).json({ message: "Business page not found." });
+      return res.status(404).json(businessNotFound);
     }
 
     const [services, employees] = await Promise.all([
@@ -82,8 +92,33 @@ async function getBusinessPage(req, res) {
   }
 }
 
+async function getAvailability(req, res) {
+  try {
+    const query = readAvailabilityQuery(req.query);
+    const business = await findBookingBusiness(req.params.slug);
+    if (!business) return res.status(404).json(businessNotFound);
+
+    const slots = await bookingService.listAvailability(business, query);
+    return res.json({ slots });
+  } catch (error) {
+    return sendBookingError(res, error, "Load public booking availability error:", "Could not load available booking times.");
+  }
+}
+
+async function createBooking(req, res) {
+  try {
+    const business = await findBookingBusiness(req.params.slug);
+    if (!business) return res.status(404).json(businessNotFound);
+
+    const booking = await bookingService.createBooking(business, req.body, { isPublic: true });
+    return res.status(201).json({ booking });
+  } catch (error) {
+    return sendBookingError(res, error, "Create public booking error:", "Could not create the booking.");
+  }
+}
+
 module.exports = {
-  createBooking: dashboardController.createPublicBooking,
-  getAvailability: dashboardController.getPublicAvailability,
+  createBooking,
+  getAvailability,
   getBusinessPage,
 };

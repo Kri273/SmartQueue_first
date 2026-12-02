@@ -9,6 +9,8 @@ test("booking and auth API against PostgreSQL", { skip: !databaseUrl }, async (t
   process.env.DATABASE_URL = databaseUrl;
   process.env.JWT_SECRET = randomBytes(32).toString("hex");
   process.env.PORT = "0";
+  process.env.DB_HOST = "127.0.0.1";
+  process.env.DB_PORT = "1";
   const app = require("../app");
   const prisma = require("../src/utils/prisma");
 
@@ -116,6 +118,41 @@ test("booking and auth API against PostgreSQL", { skip: !databaseUrl }, async (t
       },
     });
 
+  await t.test("health and both availability routes use the configured database", async () => {
+    const health = await request("/health/database");
+    assert.deepEqual(health, { status: 200, body: { database: "connected" } });
+
+    await prisma.timeOff.create({
+      data: {
+        employeeId: employee.id,
+        startAt: new Date(`${bookingDate}T14:15:00Z`),
+        endAt: new Date(`${bookingDate}T14:45:00Z`),
+      },
+    });
+    const query = new URLSearchParams({
+      businessId: business.id,
+      employeeId: employee.id,
+      serviceId: service.id,
+      date: bookingDate,
+    });
+    const publicAvailability = `/public/businesses/${business.slug}/availability`;
+    const dashboard = await request(`/dashboard/availability?${query}`, { token });
+    const publicPage = await request(`${publicAvailability}?${query}`);
+    assert.equal(dashboard.status, 200);
+    assert.deepEqual(publicPage, dashboard);
+    assert.equal(dashboard.body.slots[0].startAt, `${bookingDate}T09:00:00.000Z`);
+    assert.ok(!dashboard.body.slots.some(({ startAt }) => startAt === `${bookingDate}T14:30:00.000Z`));
+
+    const duringTimeOff = await createBooking(publicPath, "14:30", { customerName: "Test Customer" });
+    assert.equal(duringTimeOff.status, 409);
+
+    query.set("date", "2030-02-30");
+    assert.deepEqual(await request(`${publicAvailability}?${query}`), {
+      status: 400,
+      body: { message: "Choose a valid business date." },
+    });
+  });
+
   await t.test("guest confirmation omits contact details and preserves an existing customer", async () => {
     const originalContact = { customerName: "Existing Customer", customerPhone: "555-0101" };
     const original = await createBooking(dashboardPath, "09:00", originalContact, token);
@@ -205,5 +242,46 @@ test("booking and auth API against PostgreSQL", { skip: !databaseUrl }, async (t
       where: { id: original.body.booking.id },
     });
     assert.equal(booking.status, "CANCELLED");
+  });
+
+  await t.test("workspace membership scopes booking changes and preserves staff permissions", async () => {
+    const otherAccount = await request("/auth/register", {
+      method: "POST",
+      data: { ...authData, businessName: "Other Studio", email: `other-${runId}@example.com` },
+    });
+    assert.equal(otherAccount.status, 201);
+    const otherToken = otherAccount.body.token;
+    const otherBusiness = otherAccount.body.business;
+
+    const booking = await createBooking(dashboardPath, "15:00", { customerName: "Test Customer" }, token);
+    assert.equal(booking.status, 201);
+
+    const outsideWorkspace = await createBooking(
+      dashboardPath, "15:30", { customerName: "Test Customer" }, otherToken,
+    );
+    assert.equal(outsideWorkspace.status, 404);
+    const outsideBooking = await request(`${dashboardPath}/${booking.body.booking.id}`, {
+      method: "PATCH",
+      token: otherToken,
+      data: { businessId: otherBusiness.id, status: "CANCELLED" },
+    });
+    assert.deepEqual(outsideBooking, {
+      status: 404,
+      body: { message: "Booking not found in this workspace." },
+    });
+
+    await prisma.businessMember.create({
+      data: { businessId: business.id, userId: otherAccount.body.user.id, role: "STAFF" },
+    });
+    const changeSettings = await request("/dashboard/employees", {
+      method: "POST",
+      token: otherToken,
+      data: { businessId: business.id, name: "Test Employee" },
+    });
+    assert.equal(changeSettings.status, 403);
+    const staffBooking = await createBooking(
+      dashboardPath, "15:30", { customerName: "Test Customer" }, otherToken,
+    );
+    assert.equal(staffBooking.status, 201);
   });
 });

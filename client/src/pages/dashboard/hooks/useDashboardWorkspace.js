@@ -1,0 +1,69 @@
+import { addDays, startOfWeek } from "date-fns";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { translateError } from "../../../i18n/translations.js";
+import { dashboardRequest } from "../../../services/authApi.js";
+
+export function useDashboardWorkspace(selectedDate, language) {
+  const [workspace, setWorkspace] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
+  const [reloadVersion, setReloadVersion] = useState(0);
+  const rangeStart = useMemo(
+    () => startOfWeek(selectedDate, { weekStartsOn: 1 }),
+    [selectedDate],
+  );
+  const rangeEnd = useMemo(() => addDays(rangeStart, 7), [rangeStart]);
+
+  const refreshWorkspace = useCallback(() => {
+    setReloadVersion((version) => version + 1);
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    const timer = window.setTimeout(async () => {
+      setLoading(true);
+      setLoadError("");
+      const query = new URLSearchParams({
+        from: rangeStart.toISOString(),
+        to: rangeEnd.toISOString(),
+      });
+
+      try {
+        const result = await dashboardRequest(`/dashboard?${query}`, { signal });
+        if (!signal.aborted) setWorkspace(result);
+      } catch (error) {
+        if (!signal.aborted && error.name !== "AbortError") {
+          setLoadError(translateError(error, language));
+        }
+      } finally {
+        if (!signal.aborted) setLoading(false);
+      }
+    }, 0);
+
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [language, rangeEnd, rangeStart, reloadVersion]);
+
+  useEffect(() => {
+    const timer = window.setInterval(refreshWorkspace, 60_000);
+    return () => window.clearInterval(timer);
+  }, [refreshWorkspace]);
+
+  function updateWorkspaceUser(user) {
+    setWorkspace((current) => (current ? { ...current, user } : current));
+  }
+
+  return {
+    workspace,
+    loading,
+    loadError,
+    rangeStart,
+    rangeEnd,
+    reloadVersion,
+    refreshWorkspace,
+    updateWorkspaceUser,
+  };
+}

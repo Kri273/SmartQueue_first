@@ -2,7 +2,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { addDays, format, startOfWeek } from "date-fns";
 import { enUS, et } from "date-fns/locale";
 import { useForm, useWatch } from "react-hook-form";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { z } from "zod";
 import calendarIcon from "../../assets/calendar-icon.svg";
 import bookingsIcon from "../../assets/bookings-icon.svg";
@@ -20,6 +20,7 @@ import { CalendarOverview } from "./components/CalendarOverview.jsx";
 import { DashboardAccountMenu } from "./components/DashboardAccountMenu.jsx";
 import { DashboardNotifications } from "./components/DashboardNotifications.jsx";
 import { PublicPageSettings } from "./components/PublicPageSettings.jsx";
+import { useDashboardWorkspace } from "./hooks/useDashboardWorkspace.js";
 import "../../styles/dashboard.css";
 
 const weekdays = [
@@ -281,12 +282,18 @@ function CalendarDashboard() {
   const [selectedDate, setSelectedDate] = useState(() => new Date());
   const [calendarView, setCalendarView] = useState("week");
   const [page, setPage] = useState("calendar");
-  const [workspace, setWorkspace] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState("");
+  const {
+    workspace,
+    loading,
+    loadError,
+    rangeStart,
+    rangeEnd,
+    reloadVersion,
+    refreshWorkspace,
+    updateWorkspaceUser,
+  } = useDashboardWorkspace(selectedDate, language);
   const [actionError, setActionError] = useState("");
   const [notice, setNotice] = useState("");
-  const [reloadVersion, setReloadVersion] = useState(0);
   const [saving, setSaving] = useState(false);
   const [showBookingForm, setShowBookingForm] = useState(false);
   const [selectedBooking, setSelectedBooking] = useState(null);
@@ -298,50 +305,6 @@ function CalendarDashboard() {
   useEffect(() => {
     window.localStorage.setItem("smartQueueTheme", theme);
   }, [theme]);
-
-  const rangeStart = useMemo(
-    () => startOfWeek(selectedDate, { weekStartsOn: 1 }),
-    [selectedDate],
-  );
-  const rangeEnd = useMemo(() => addDays(rangeStart, 7), [rangeStart]);
-  const loadWorkspace = useCallback(
-    async (signal) => {
-      setLoading(true);
-      setLoadError("");
-      try {
-        const result = await dashboardRequest(
-          `/dashboard?from=${encodeURIComponent(rangeStart.toISOString())}&to=${encodeURIComponent(rangeEnd.toISOString())}`,
-          { signal },
-        );
-        setWorkspace(result);
-      } catch (error) {
-        if (error.name !== "AbortError") {
-          setLoadError(translateError(error, language));
-        }
-      } finally {
-        if (!signal.aborted) setLoading(false);
-      }
-    },
-    [language, rangeEnd, rangeStart, setWorkspace],
-  );
-
-  useEffect(() => {
-    const controller = new AbortController();
-    const timer = window.setTimeout(() => {
-      loadWorkspace(controller.signal);
-    }, 0);
-    return () => {
-      window.clearTimeout(timer);
-      controller.abort();
-    };
-  }, [loadWorkspace, reloadVersion]);
-
-  useEffect(() => {
-    const timer = window.setInterval(() => {
-      setReloadVersion((version) => version + 1);
-    }, 60_000);
-    return () => window.clearInterval(timer);
-  }, []);
 
   const bookingSchema = useMemo(
     () =>
@@ -762,7 +725,7 @@ function CalendarDashboard() {
     try {
       await action();
       setNotice(successMessage);
-      setReloadVersion((version) => version + 1);
+      refreshWorkspace();
       return true;
     } catch (error) {
       const message = translateError(error, language);
@@ -817,7 +780,7 @@ function CalendarDashboard() {
             type: "server",
             message,
           });
-          setReloadVersion((version) => version + 1);
+          refreshWorkspace();
         },
     );
 
@@ -974,7 +937,7 @@ function CalendarDashboard() {
     window.location.assign("/login");
   };
   const updateProfile = (user) => {
-    setWorkspace((current) => (current ? { ...current, user } : current));
+    updateWorkspaceUser(user);
   };
 
   const calendarEvents = useMemo(
@@ -1178,7 +1141,7 @@ function CalendarDashboard() {
               <button
                 type="button"
                 className="secondary-button"
-                onClick={() => setReloadVersion((version) => version + 1)}
+                onClick={refreshWorkspace}
               >
                 {t.retry}
               </button>

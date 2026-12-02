@@ -1,12 +1,7 @@
 const prisma = require("../utils/prisma");
-const {
-  getAvailableSlots,
-  getBusinessDayBounds,
-  getLocalDateValue,
-} = require("../utils/availability");
+const { parseDate } = require("../utils/dateTime");
+const { findWorkspaceMembership, canManageWorkspace } = require("../services/workspaceAccess");
 
-const activeBookingStatuses = ["PENDING", "CONFIRMED"];
-const bookingOverlapMessage = "This employee already has a booking at that time.";
 const allowedServiceColors = new Set([
   "#2663eb",
   "#216b53",
@@ -21,31 +16,9 @@ const allowedServiceColors = new Set([
   "#d18b16",
   "#3c78a8",
 ]);
-const allowedBookingStatuses = new Set([
-  "PENDING",
-  "CONFIRMED",
-  "CANCELLED",
-  "COMPLETED",
-  "NO_SHOW",
-]);
 
 function isRecord(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);
-}
-
-function isBookingOverlap(error) {
-  return (
-    error.code === "23P01" ||
-    error.meta?.code === "23P01" ||
-    error.meta?.driverAdapterError?.cause?.originalCode === "23P01"
-  );
-}
-
-function parseDate(value) {
-  if (typeof value !== "string" || !value.trim()) return null;
-
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? null : date;
 }
 
 function parseTime(value) {
@@ -57,20 +30,9 @@ function parseTime(value) {
   return new Date(Date.UTC(1970, 0, 1, hours, minutes));
 }
 
-async function findMembership(userId, requestedBusinessId) {
-  const where = { userId };
-  if (requestedBusinessId) where.businessId = requestedBusinessId;
-
-  return prisma.businessMember.findFirst({
-    where,
-    include: { business: true },
-    orderBy: { createdAt: "asc" },
-  });
-}
-
 async function getWorkspace(req, res) {
   try {
-    const membership = await findMembership(req.userId, req.query.businessId);
+    const membership = await findWorkspaceMembership(req.userId, req.query.businessId);
 
     if (!membership) {
       return res.status(404).json({
@@ -191,149 +153,14 @@ async function getWorkspace(req, res) {
   }
 }
 
-async function findAvailabilitySlots({
-  businessId,
-  timezone,
-  employeeId,
-  serviceId,
-  date,
-}) {
-  const dayBounds = getBusinessDayBounds(date, timezone);
-  const [employee, service] = await Promise.all([
-    prisma.employee.findFirst({
-      where: { id: employeeId, businessId, isActive: true, isDeleted: false },
-      include: {
-        workingHours: true,
-        timeOff: {
-          where: {
-            startAt: { lt: dayBounds.end },
-            endAt: { gt: dayBounds.start },
-          },
-          select: { startAt: true, endAt: true },
-        },
-      },
-    }),
-    prisma.service.findFirst({
-      where: { id: serviceId, businessId, isActive: true, isDeleted: false },
-      include: { employeeServices: { select: { employeeId: true } } },
-    }),
-  ]);
-
-  if (
-    !employee ||
-    !service ||
-    !service.employeeServices.some((item) => item.employeeId === employee.id)
-  ) {
-    return [];
-  }
-
-  const bookings = await prisma.booking.findMany({
-    where: {
-      employeeId: employee.id,
-      status: { in: activeBookingStatuses },
-      startAt: { lt: dayBounds.end },
-      endAt: { gt: dayBounds.start },
-    },
-    select: { startAt: true, endAt: true, status: true },
-  });
-
-  return getAvailableSlots({
-    dateValue: date,
-    timezone,
-    workingHours: employee.workingHours,
-    timeOff: employee.timeOff,
-    bookings,
-    durationMinutes: service.durationMinutes,
-  });
-}
-
-function serializeSlots(slots) {
-  return slots.map(({ startAt, endAt }) => ({
-    startAt: startAt.toISOString(),
-    endAt: endAt.toISOString(),
-  }));
-}
-
-async function getAvailability(req, res) {
-  try {
-    const membership = await findMembership(req.userId, req.query.businessId);
-    if (!membership) {
-      return res.status(404).json({ message: "Workspace not found for this account." });
-    }
-
-    const { employeeId, serviceId, date } = req.query;
-    if (
-      typeof employeeId !== "string" ||
-      typeof serviceId !== "string" ||
-      typeof date !== "string"
-    ) {
-      return res.status(400).json({ message: "Choose an employee, service, and date." });
-    }
-
-    const slots = await findAvailabilitySlots({
-      businessId: membership.businessId,
-      timezone: membership.business.timezone,
-      employeeId,
-      serviceId,
-      date,
-    });
-
-    return res.json({ slots: serializeSlots(slots) });
-  } catch (error) {
-    if (error.message === "INVALID_DATE" || error.message === "INVALID_LOCAL_TIME") {
-      return res.status(400).json({ message: "Choose a valid business date." });
-    }
-
-    console.error("Load booking availability error:", error);
-    return res.status(500).json({ message: "Could not load available booking times." });
-  }
-}
-
-async function getPublicAvailability(req, res) {
-  try {
-    const { employeeId, serviceId, date } = req.query;
-    if (
-      typeof employeeId !== "string" ||
-      typeof serviceId !== "string" ||
-      typeof date !== "string"
-    ) {
-      return res.status(400).json({ message: "Choose an employee, service, and date." });
-    }
-
-    const business = await prisma.business.findUnique({
-      where: { slug: req.params.slug },
-      select: { id: true, timezone: true },
-    });
-    if (!business) {
-      return res.status(404).json({ message: "Business page not found." });
-    }
-
-    const slots = await findAvailabilitySlots({
-      businessId: business.id,
-      timezone: business.timezone,
-      employeeId,
-      serviceId,
-      date,
-    });
-    return res.json({ slots: serializeSlots(slots) });
-  } catch (error) {
-    if (error.message === "INVALID_DATE" || error.message === "INVALID_LOCAL_TIME") {
-      return res.status(400).json({ message: "Choose a valid business date." });
-    }
-
-    console.error("Load public booking availability error:", error);
-    return res.status(500).json({ message: "Could not load available booking times." });
-  }
-}
-
 async function createEmployee(req, res) {
   try {
-    const membership = await findMembership(req.userId, req.body?.businessId);
+    const membership = await findWorkspaceMembership(req.userId, req.body?.businessId);
     if (!membership) {
       return res.status(404).json({ message: "Workspace not found for this account." });
     }
 
-    if (!["OWNER", "ADMIN"].includes(membership.role)) {
+    if (!canManageWorkspace(membership.role)) {
       return res.status(403).json({ message: "You cannot manage workspace settings." });
     }
 
@@ -404,12 +231,12 @@ async function updateProfile(req, res) {
 
 async function updateEmployee(req, res) {
   try {
-    const membership = await findMembership(req.userId, req.body?.businessId);
+    const membership = await findWorkspaceMembership(req.userId, req.body?.businessId);
     if (!membership) {
       return res.status(404).json({ message: "Workspace not found for this account." });
     }
 
-    if (!["OWNER", "ADMIN"].includes(membership.role)) {
+    if (!canManageWorkspace(membership.role)) {
       return res.status(403).json({ message: "You cannot manage workspace settings." });
     }
 
@@ -474,11 +301,11 @@ async function updateEmployee(req, res) {
 
 async function deleteEmployee(req, res) {
   try {
-    const membership = await findMembership(req.userId, req.body?.businessId);
+    const membership = await findWorkspaceMembership(req.userId, req.body?.businessId);
     if (!membership) {
       return res.status(404).json({ message: "Workspace not found for this account." });
     }
-    if (!["OWNER", "ADMIN"].includes(membership.role)) {
+    if (!canManageWorkspace(membership.role)) {
       return res.status(403).json({ message: "You cannot manage workspace settings." });
     }
 
@@ -518,12 +345,12 @@ async function deleteEmployee(req, res) {
 
 async function saveWorkingHours(req, res) {
   try {
-    const membership = await findMembership(req.userId, req.body?.businessId);
+    const membership = await findWorkspaceMembership(req.userId, req.body?.businessId);
     if (!membership) {
       return res.status(404).json({ message: "Workspace not found for this account." });
     }
 
-    if (!["OWNER", "ADMIN"].includes(membership.role)) {
+    if (!canManageWorkspace(membership.role)) {
       return res.status(403).json({ message: "You cannot manage workspace settings." });
     }
 
@@ -615,12 +442,12 @@ async function saveWorkingHours(req, res) {
 
 async function createService(req, res) {
   try {
-    const membership = await findMembership(req.userId, req.body?.businessId);
+    const membership = await findWorkspaceMembership(req.userId, req.body?.businessId);
     if (!membership) {
       return res.status(404).json({ message: "Workspace not found for this account." });
     }
 
-    if (!["OWNER", "ADMIN"].includes(membership.role)) {
+    if (!canManageWorkspace(membership.role)) {
       return res.status(403).json({ message: "You cannot manage workspace settings." });
     }
 
@@ -701,12 +528,12 @@ async function createService(req, res) {
 
 async function updateService(req, res) {
   try {
-    const membership = await findMembership(req.userId, req.body?.businessId);
+    const membership = await findWorkspaceMembership(req.userId, req.body?.businessId);
     if (!membership) {
       return res.status(404).json({ message: "Workspace not found for this account." });
     }
 
-    if (!["OWNER", "ADMIN"].includes(membership.role)) {
+    if (!canManageWorkspace(membership.role)) {
       return res.status(403).json({ message: "You cannot manage workspace settings." });
     }
 
@@ -815,11 +642,11 @@ async function updateService(req, res) {
 
 async function deleteService(req, res) {
   try {
-    const membership = await findMembership(req.userId, req.body?.businessId);
+    const membership = await findWorkspaceMembership(req.userId, req.body?.businessId);
     if (!membership) {
       return res.status(404).json({ message: "Workspace not found for this account." });
     }
-    if (!["OWNER", "ADMIN"].includes(membership.role)) {
+    if (!canManageWorkspace(membership.role)) {
       return res.status(403).json({ message: "You cannot manage workspace settings." });
     }
 
@@ -850,223 +677,13 @@ async function deleteService(req, res) {
   }
 }
 
-async function createBookingForBusiness(req, res, business, { isPublic = false } = {}) {
-  try {
-    const customerName =
-      typeof req.body?.customerName === "string" ? req.body.customerName.trim() : "";
-    const customerEmail =
-      typeof req.body?.customerEmail === "string"
-        ? req.body.customerEmail.trim().toLowerCase()
-        : "";
-    const customerPhone =
-      typeof req.body?.customerPhone === "string" ? req.body.customerPhone.trim() : "";
-    const startAt = parseDate(req.body?.startAt);
-    const { employeeId, serviceId } = req.body || {};
-    const emailIsValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(customerEmail);
-
-    if (
-      !customerName ||
-      customerName.length > 160 ||
-      !emailIsValid ||
-      customerEmail.length > 320 ||
-      customerPhone.length > 40 ||
-      !startAt ||
-      typeof employeeId !== "string" ||
-      typeof serviceId !== "string"
-    ) {
-      return res.status(400).json({ message: "Check the customer and booking details." });
-    }
-
-    const [employee, service] = await Promise.all([
-      prisma.employee.findFirst({
-        where: {
-          id: employeeId,
-          businessId: business.id,
-          isActive: true,
-          isDeleted: false,
-        },
-        include: { workingHours: true },
-      }),
-      prisma.service.findFirst({
-        where: {
-          id: serviceId,
-          businessId: business.id,
-          isActive: true,
-          isDeleted: false,
-        },
-        include: {
-          employeeServices: { select: { employeeId: true } },
-        },
-      }),
-    ]);
-
-    if (!employee) {
-      return res.status(400).json({ message: "Employee is not active in this business." });
-    }
-
-    if (!service) {
-      return res.status(400).json({ message: "Service is not active in this business." });
-    }
-
-    if (!service.employeeServices.some((item) => item.employeeId === employee.id)) {
-      return res.status(400).json({ message: "Assign this service to the selected employee first." });
-    }
-
-    const dateValue = getLocalDateValue(startAt, business.timezone);
-    const dayBounds = getBusinessDayBounds(
-      dateValue,
-      business.timezone,
-    );
-    const [timeOff, bookings] = await Promise.all([
-      prisma.timeOff.findMany({
-        where: {
-          employeeId: employee.id,
-          startAt: { lt: dayBounds.end },
-          endAt: { gt: dayBounds.start },
-        },
-        select: { startAt: true, endAt: true },
-      }),
-      prisma.booking.findMany({
-        where: {
-          employeeId: employee.id,
-          status: { in: activeBookingStatuses },
-          startAt: { lt: dayBounds.end },
-          endAt: { gt: dayBounds.start },
-        },
-        select: { startAt: true, endAt: true, status: true },
-      }),
-    ]);
-    const availableSlots = getAvailableSlots({
-      dateValue,
-      timezone: business.timezone,
-      workingHours: employee.workingHours,
-      timeOff,
-      bookings,
-      durationMinutes: service.durationMinutes,
-    });
-    const selectedSlot = availableSlots.find(
-      (slot) => slot.startAt.getTime() === startAt.getTime(),
-    );
-
-    if (!selectedSlot) {
-      return res.status(409).json({
-        message: "This time is no longer available. Choose another slot.",
-      });
-    }
-    const endAt = selectedSlot.endAt;
-
-    const booking = await prisma.$transaction(async (tx) => {
-      const customerKey = {
-        businessId_email: { businessId: business.id, email: customerEmail },
-      };
-      const newCustomer = {
-        businessId: business.id,
-        name: customerName,
-        email: customerEmail,
-        phone: customerPhone || null,
-      };
-      const customerSelect = { id: true };
-      let customer;
-      if (isPublic) {
-        // The unique key lets concurrent guest bookings reuse the same customer.
-        await tx.customer.createMany({ data: newCustomer, skipDuplicates: true });
-        customer = await tx.customer.findUniqueOrThrow({
-          where: customerKey,
-          select: customerSelect,
-        });
-      } else {
-        customer = await tx.customer.upsert({
-          where: customerKey,
-          create: newCustomer,
-          update: {
-            name: customerName,
-            ...(customerPhone ? { phone: customerPhone } : {}),
-          },
-          select: customerSelect,
-        });
-      }
-
-      const bookingSelection = isPublic
-        ? {
-            select: {
-              serviceName: true,
-              startAt: true,
-              employee: { select: { name: true } },
-            },
-          }
-        : {
-            include: {
-              customer: { select: { id: true, name: true, email: true, phone: true } },
-              employee: { select: { id: true, name: true } },
-            },
-          };
-
-      return tx.booking.create({
-        data: {
-          businessId: business.id,
-          customerId: customer.id,
-          employeeId: employee.id,
-          serviceId: service.id,
-          startAt,
-          endAt,
-          status: "CONFIRMED",
-          serviceName: service.name,
-          durationMinutes: service.durationMinutes,
-          price: service.price,
-        },
-        ...bookingSelection,
-      });
-    });
-
-    return res.status(201).json({ booking });
-  } catch (error) {
-    if (isBookingOverlap(error)) {
-      return res.status(409).json({ message: bookingOverlapMessage });
-    }
-
-    console.error("Create booking error:", error);
-    return res.status(500).json({ message: "Could not create the booking." });
-  }
-}
-
-async function createBooking(req, res) {
-  try {
-    const membership = await findMembership(req.userId, req.body?.businessId);
-    if (!membership) {
-      return res.status(404).json({ message: "Workspace not found for this account." });
-    }
-
-    return createBookingForBusiness(req, res, membership.business);
-  } catch (error) {
-    console.error("Create dashboard booking error:", error);
-    return res.status(500).json({ message: "Could not create the booking." });
-  }
-}
-
-async function createPublicBooking(req, res) {
-  try {
-    const business = await prisma.business.findUnique({
-      where: { slug: req.params.slug },
-      select: { id: true, timezone: true },
-    });
-    if (!business) {
-      return res.status(404).json({ message: "Business page not found." });
-    }
-
-    return createBookingForBusiness(req, res, business, { isPublic: true });
-  } catch (error) {
-    console.error("Create public booking error:", error);
-    return res.status(500).json({ message: "Could not create the booking." });
-  }
-}
-
 async function updatePublicPage(req, res) {
   try {
-    const membership = await findMembership(req.userId, req.body?.businessId);
+    const membership = await findWorkspaceMembership(req.userId, req.body?.businessId);
     if (!membership) {
       return res.status(404).json({ message: "Workspace not found for this account." });
     }
-    if (!["OWNER", "ADMIN"].includes(membership.role)) {
+    if (!canManageWorkspace(membership.role)) {
       return res.status(403).json({ message: "Only an owner or administrator can edit this page." });
     }
 
@@ -1172,65 +789,14 @@ async function updatePublicPage(req, res) {
   }
 }
 
-async function updateBooking(req, res) {
-  try {
-    const membership = await findMembership(req.userId, req.body?.businessId);
-    if (!membership) {
-      return res.status(404).json({ message: "Workspace not found for this account." });
-    }
-
-    const status = req.body?.status;
-    if (typeof status !== "string" || !allowedBookingStatuses.has(status)) {
-      return res.status(400).json({ message: "Choose a valid booking status." });
-    }
-
-    const result = await prisma.booking.updateMany({
-      where: {
-        id: req.params.bookingId,
-        businessId: membership.businessId,
-      },
-      data: {
-        status,
-        cancelledAt: status === "CANCELLED" ? new Date() : null,
-      },
-    });
-
-    if (result.count === 0) {
-      return res.status(404).json({ message: "Booking not found in this workspace." });
-    }
-
-    const booking = await prisma.booking.findUnique({
-      where: { id: req.params.bookingId },
-      include: {
-        customer: { select: { id: true, name: true, email: true, phone: true } },
-        employee: { select: { id: true, name: true } },
-      },
-    });
-
-    return res.json({ booking });
-  } catch (error) {
-    if (isBookingOverlap(error)) {
-      return res.status(409).json({ message: bookingOverlapMessage });
-    }
-
-    console.error("Update booking error:", error);
-    return res.status(500).json({ message: "Could not update the booking." });
-  }
-}
-
 module.exports = {
-  createBooking,
-  createPublicBooking,
   createEmployee,
   createService,
   deleteEmployee,
   deleteService,
-  getAvailability,
-  getPublicAvailability,
   getWorkspace,
   saveWorkingHours,
   updatePublicPage,
-  updateBooking,
   updateEmployee,
   updateProfile,
   updateService,

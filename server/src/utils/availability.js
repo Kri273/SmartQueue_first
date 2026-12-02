@@ -1,4 +1,4 @@
-const activeBookingStatuses = new Set(["PENDING", "CONFIRMED"]);
+const activeBookingStatuses = ["PENDING", "CONFIRMED"];
 
 function parseDateParts(dateValue) {
   if (typeof dateValue !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(dateValue)) {
@@ -146,7 +146,7 @@ function getAvailableSlots({
   const dayOfWeek = parsedDate.date.getUTCDay();
   const busyIntervals = [
     ...timeOff,
-    ...bookings.filter((booking) => activeBookingStatuses.has(booking.status)),
+    ...bookings.filter((booking) => activeBookingStatuses.includes(booking.status)),
   ];
   const slots = [];
 
@@ -191,6 +191,7 @@ function getAvailableSlots({
 }
 
 module.exports = {
+  activeBookingStatuses,
   getAvailableSlots,
   getBusinessDayBounds,
   getLocalDateTime,
