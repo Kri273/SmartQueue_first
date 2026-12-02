@@ -1,0 +1,146 @@
+# SmartQueue database setup
+
+## Stack
+
+- Database: PostgreSQL
+- ORM: Prisma ORM
+- Prisma schema: `server/prisma/schema.prisma`
+- Booking overlap migration: `server/prisma/migrations/20261204170000_protect_booking_overlap/migration.sql`
+
+The Prisma schema defines the tables and relations. The migration history also
+includes the PostgreSQL rule that prevents overlapping active bookings.
+
+## 1. Install the server dependencies
+
+```bash
+cd server
+npm ci
+```
+
+## 2. Configure the database
+
+Create `server/.env` locally and enter your own values. The health endpoint
+uses the `DB_*` settings, which should point to the same database as `DATABASE_URL`.
+
+| Variable | Value |
+|---|---|
+| `DATABASE_URL` | PostgreSQL connection URL, including the database name |
+| `JWT_SECRET` | A randomly generated secret |
+| `PORT` | API port, defaults to `5101` |
+| `DB_HOST`, `DB_PORT` | Host and port of the same PostgreSQL instance |
+| `DB_NAME`, `DB_USER`, `DB_PASSWORD` | Database name and local PostgreSQL credentials |
+
+Use Node.js to generate a secret locally.
+
+```bash
+node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
+```
+
+Make sure the PostgreSQL server and the `smartqueue` database already exist.
+
+## 3. Create the tables from the Prisma schema
+
+From the `server/` directory:
+
+```bash
+npx prisma validate
+npx prisma migrate deploy
+npx prisma generate
+```
+
+This creates the tables and generates the Prisma Client.
+
+## 4. Check an existing database before deploying the overlap rule
+
+The migration needs permission to install `btree_gist` and locks the bookings table
+while PostgreSQL builds the constraint. Existing overlaps between active bookings for
+the same employee cause the migration to fail. Check the data on a backup or isolated
+copy and resolve any conflicts with the business before applying it to an existing database.
+Databases that already have the original named exclusion constraint can retain it.
+`booking-constraints.sql` is the earlier reference file.
+
+## 5. Use Prisma Client in Express
+
+The server creates a shared Prisma client and PostgreSQL adapter in
+`server/src/utils/prisma.js`. Controllers import that instance as shown below.
+
+```js
+const prisma = require('../utils/prisma');
+
+const bookings = await prisma.booking.findMany({
+  where: {
+    businessId,
+    startAt: {
+      gte: new Date(),
+    },
+  },
+  include: {
+    customer: true,
+    employee: true,
+    service: true,
+  },
+  orderBy: {
+    startAt: 'asc',
+  },
+});
+```
+
+## 6. Useful Prisma commands
+
+```bash
+npx prisma studio             # Open visual database browser
+npx prisma migrate dev        # Create/apply development migrations
+npx prisma migrate deploy     # Apply committed migrations in production
+npx prisma generate           # Regenerate Prisma Client
+npx prisma validate           # Validate schema.prisma
+```
+
+## 7. Run the PostgreSQL integration tests
+
+Apply the migrations to a disposable database, set
+`SMARTQUEUE_TEST_DATABASE_URL` to that database's connection URL, and run
+`npm test` from `server/`. The integration tests start the API on a local
+ephemeral port and write synthetic accounts and bookings to that database.
+The default test run skips the integration suite when that variable is unset.
+
+## Important implementation notes
+
+- Store booking instants as `TIMESTAMPTZ`; the business timezone is stored on `Business`
+  (default `Europe/Tallinn`). Convert local business opening hours to real instants in
+  the backend when calculating availability.
+- `WorkingHours` supports multiple intervals per weekday. For a lunch break from
+  12:00–13:00, store 09:00–12:00 and 13:00–17:00 as two rows.
+- `Booking.serviceName`, `durationMinutes`, and `price` are snapshots. Copy them from
+  the selected service when the booking is created.
+- The exclusion constraint blocks overlapping `PENDING` and `CONFIRMED` bookings for
+  the same employee, including simultaneous booking attempts. Catch PostgreSQL
+  exclusion-constraint violations in the API and return HTTP 409 Conflict.
+- A `PENDING` booking blocks the time until its status changes. If you use temporary
+  booking holds, implement a scheduled cleanup that changes expired pending bookings
+  to `CANCELLED` using the `expiresAt` field.
+- Validate in the backend that the selected customer, employee, and service all belong
+  to the booking's business, and that the employee is assigned to that service through
+  `EmployeeService`. Foreign keys alone do not enforce all of these cross-table rules.
+- When creating a booking, calculate `endAt` from the service duration on the server;
+  do not trust a duration or price sent by the browser.
+- Normalize emails to lowercase in the backend before saving.
+- `dayOfWeek` uses JavaScript's `Date.getDay()` convention: Sunday is 0, Monday is 1.
+- The `Customer.userId` field is nullable so guest bookings work in MVP and customer
+  accounts can be linked later.
+- The `WaitlistEntry` table supports storing requests in MVP. Automatic matching and
+  notifications can be implemented later.
+
+## Suggested package scripts
+
+Add these scripts to `server/package.json`:
+
+```json
+{
+  "scripts": {
+    "db:generate": "prisma generate",
+    "db:migrate": "prisma migrate dev",
+    "db:deploy": "prisma migrate deploy",
+    "db:studio": "prisma studio"
+  }
+}
+```

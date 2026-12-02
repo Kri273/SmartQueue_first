@@ -1,0 +1,30 @@
+export const serviceColors = [
+  "#2663eb",
+  "#216b53",
+  "#6553a3",
+  "#c66b27",
+  "#d54f67",
+  "#078a8c",
+  "#7b5b3e",
+  "#bf4a9b",
+  "#688a2f",
+  "#58677f",
+  "#d18b16",
+  "#3c78a8",
+];
+
+export function toCalendarEvent(booking, index = 0) {
+  const color = booking.service?.color || serviceColors[index % serviceColors.length];
+
+  return {
+    id: booking.id,
+    title: booking.customer.name,
+    start: new Date(booking.startAt),
+    end: new Date(booking.endAt),
+    color,
+    description: `${booking.serviceName} · ${booking.employee.name}`,
+    location: booking.businessName,
+    draggable: false,
+    resizable: false,
+  };
+}

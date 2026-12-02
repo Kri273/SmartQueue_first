@@ -1,0 +1,291 @@
+// SmartQueue database schema
+// Database: PostgreSQL
+// ORM: Prisma
+// Run `npx prisma generate` after changing this file.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum BusinessMemberRole {
+  OWNER
+  ADMIN
+  STAFF
+}
+
+enum BookingStatus {
+  PENDING
+  CONFIRMED
+  CANCELLED
+  COMPLETED
+  NO_SHOW
+}
+
+enum NotificationType {
+  BOOKING_CONFIRMATION
+  BOOKING_CANCELLATION
+  BOOKING_REMINDER
+}
+
+enum NotificationStatus {
+  QUEUED
+  SENT
+  FAILED
+}
+
+enum WaitlistStatus {
+  WAITING
+  CONTACTED
+  BOOKED
+  CANCELLED
+  EXPIRED
+}
+
+model User {
+  id           String           @id @default(uuid()) @db.Uuid
+  email        String           @unique @db.VarChar(320)
+  name         String?          @db.VarChar(160)
+  passwordHash String           @map("password_hash") @db.VarChar(255)
+  createdAt    DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  businessMembers BusinessMember[]
+  customerProfiles Customer[]
+
+  @@map("users")
+}
+
+model Business {
+  id               String   @id @default(uuid()) @db.Uuid
+  name             String   @db.VarChar(160)
+  slug             String   @unique @db.VarChar(100)
+  timezone         String   @default("Europe/Tallinn") @db.VarChar(64)
+  currency         String   @default("EUR") @db.Char(3)
+  description      String?  @db.Text
+  heroWelcome      String?  @map("hero_welcome") @db.VarChar(100)
+  heroTitle        String?  @map("hero_title") @db.VarChar(180)
+  address          String?  @db.VarChar(255)
+  contactPhone     String?  @map("contact_phone") @db.VarChar(40)
+  contactEmail     String?  @map("contact_email") @db.VarChar(320)
+  logoImageUrl     String?  @map("logo_image_url") @db.VarChar(2048)
+  coverImageUrl    String?  @map("cover_image_url") @db.VarChar(2048)
+  galleryImageUrls String[] @default([]) @map("gallery_image_urls")
+  primaryColor     String   @default("#172e54") @map("primary_color") @db.Char(7)
+  accentColor      String   @default("#2663eb") @map("accent_color") @db.Char(7)
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  members        BusinessMember[]
+  employees      Employee[]
+  services       Service[]
+  customers      Customer[]
+  bookings       Booking[]
+  waitlistEntries WaitlistEntry[]
+
+  @@map("businesses")
+}
+
+model BusinessMember {
+  id         String             @id @default(uuid()) @db.Uuid
+  businessId String             @map("business_id") @db.Uuid
+  userId     String             @map("user_id") @db.Uuid
+  role       BusinessMemberRole @default(STAFF)
+  createdAt  DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  employee Employee? @relation("EmployeeBusinessMember")
+
+  @@unique([userId, businessId])
+  @@index([businessId])
+  @@map("business_members")
+}
+
+model Employee {
+  id               String   @id @default(uuid()) @db.Uuid
+  businessId       String   @map("business_id") @db.Uuid
+  businessMemberId String?  @unique @map("business_member_id") @db.Uuid
+  name             String   @db.VarChar(160)
+  description      String?  @db.Text
+  profileImageUrl  String?  @map("profile_image_url") @db.Text
+  isActive         Boolean  @default(true) @map("is_active")
+  isDeleted        Boolean  @default(false) @map("is_deleted")
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  business       Business       @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  businessMember BusinessMember? @relation("EmployeeBusinessMember", fields: [businessMemberId], references: [id], onDelete: SetNull)
+  employeeServices EmployeeService[]
+  workingHours   WorkingHours[]
+  timeOff        TimeOff[]
+  bookings       Booking[]
+  waitlistEntries WaitlistEntry[]
+
+  @@index([businessId, isActive])
+  @@map("employees")
+}
+
+model Service {
+  id              String   @id @default(uuid()) @db.Uuid
+  businessId      String   @map("business_id") @db.Uuid
+  name            String   @db.VarChar(160)
+  description     String?  @db.Text
+  color           String   @default("#2663eb") @db.Char(7)
+  durationMinutes Int      @map("duration_minutes")
+  price           Decimal  @db.Decimal(10, 2)
+  isActive        Boolean  @default(true) @map("is_active")
+  isDeleted       Boolean  @default(false) @map("is_deleted")
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  business        Business          @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  employeeServices EmployeeService[]
+  bookings        Booking[]
+  waitlistEntries WaitlistEntry[]
+
+  @@index([businessId, isActive])
+  @@map("services")
+}
+
+model EmployeeService {
+  id         String @id @default(uuid()) @db.Uuid
+  employeeId String @map("employee_id") @db.Uuid
+  serviceId  String @map("service_id") @db.Uuid
+
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  service  Service  @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+
+  @@unique([employeeId, serviceId])
+  @@index([serviceId])
+  @@map("employee_services")
+}
+
+model WorkingHours {
+  id         String   @id @default(uuid()) @db.Uuid
+  employeeId String   @map("employee_id") @db.Uuid
+  // 0 = Sunday, 1 = Monday, ... 6 = Saturday (same as JavaScript Date.getDay()).
+  dayOfWeek  Int      @map("day_of_week") @db.SmallInt
+  startTime  DateTime @map("start_time") @db.Time(0)
+  endTime    DateTime @map("end_time") @db.Time(0)
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  // Multiple intervals on the same day are allowed (e.g. 09:00-12:00 and 13:00-17:00).
+  @@index([employeeId, dayOfWeek])
+  @@map("working_hours")
+}
+
+model TimeOff {
+  id         String   @id @default(uuid()) @db.Uuid
+  employeeId String   @map("employee_id") @db.Uuid
+  startAt    DateTime @map("start_at") @db.Timestamptz(3)
+  endAt      DateTime @map("end_at") @db.Timestamptz(3)
+  reason     String?  @db.VarChar(255)
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@index([employeeId, startAt, endAt])
+  @@map("time_off")
+}
+
+model Customer {
+  id         String   @id @default(uuid()) @db.Uuid
+  businessId String   @map("business_id") @db.Uuid
+  userId     String?  @map("user_id") @db.Uuid
+  name       String   @db.VarChar(160)
+  email      String   @db.VarChar(320)
+  phone      String?  @db.VarChar(40)
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt  DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  user     User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  bookings Booking[]
+  waitlistEntries WaitlistEntry[]
+
+  // A customer can use the same email address at different businesses.
+  @@unique([businessId, email])
+  @@index([userId])
+  @@map("customers")
+}
+
+model Booking {
+  id              String        @id @default(uuid()) @db.Uuid
+  businessId      String        @map("business_id") @db.Uuid
+  customerId      String        @map("customer_id") @db.Uuid
+  employeeId      String        @map("employee_id") @db.Uuid
+  serviceId       String        @map("service_id") @db.Uuid
+
+  startAt         DateTime      @map("start_at") @db.Timestamptz(3)
+  endAt           DateTime      @map("end_at") @db.Timestamptz(3)
+  status          BookingStatus @default(PENDING)
+
+  // Snapshot fields preserve the service details as they were when booked.
+  serviceName     String        @map("service_name") @db.VarChar(160)
+  durationMinutes Int           @map("duration_minutes")
+  price           Decimal       @db.Decimal(10, 2)
+
+  customerNotes   String?       @map("customer_notes") @db.Text
+  internalNotes   String?       @map("internal_notes") @db.Text
+  cancelledAt     DateTime?     @map("cancelled_at") @db.Timestamptz(3)
+  expiresAt       DateTime?     @map("expires_at") @db.Timestamptz(3)
+  createdAt       DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  business      Business @relation(fields: [businessId], references: [id], onDelete: Restrict)
+  customer      Customer @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  employee      Employee @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  service       Service  @relation(fields: [serviceId], references: [id], onDelete: Restrict)
+  notifications Notification[]
+
+  @@index([businessId, startAt])
+  @@index([employeeId, startAt])
+  @@index([customerId, createdAt])
+  @@index([status, startAt])
+  @@map("bookings")
+}
+
+model Notification {
+  id             String             @id @default(uuid()) @db.Uuid
+  bookingId      String             @map("booking_id") @db.Uuid
+  type           NotificationType
+  status         NotificationStatus @default(QUEUED)
+  recipientEmail String             @map("recipient_email") @db.VarChar(320)
+  sentAt         DateTime?          @map("sent_at") @db.Timestamptz(3)
+  errorMessage   String?            @map("error_message") @db.Text
+  createdAt      DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  booking Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+
+  @@index([status, createdAt])
+  @@index([bookingId])
+  @@map("notifications")
+}
+
+model WaitlistEntry {
+  id               String        @id @default(uuid()) @db.Uuid
+  businessId       String        @map("business_id") @db.Uuid
+  customerId       String        @map("customer_id") @db.Uuid
+  serviceId        String        @map("service_id") @db.Uuid
+  employeeId       String?       @map("employee_id") @db.Uuid
+  preferredStartAt DateTime      @map("preferred_start_at") @db.Timestamptz(3)
+  preferredEndAt   DateTime      @map("preferred_end_at") @db.Timestamptz(3)
+  status           WaitlistStatus @default(WAITING)
+  createdAt        DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  business  Business  @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  customer  Customer  @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  service   Service   @relation(fields: [serviceId], references: [id], onDelete: Restrict)
+  employee  Employee? @relation(fields: [employeeId], references: [id], onDelete: SetNull)
+
+  @@index([businessId, status, preferredStartAt])
+  @@index([employeeId, status])
+  @@map("waitlist_entries")
+}

@@ -1,0 +1,2 @@
+ALTER TABLE "services"
+ADD COLUMN "color" CHAR(7) NOT NULL DEFAULT '#2663eb';
