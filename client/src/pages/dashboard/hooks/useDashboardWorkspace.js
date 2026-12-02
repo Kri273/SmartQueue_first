@@ -5,6 +5,7 @@ import { dashboardRequest } from "../../../services/authApi.js";
 
 export function useDashboardWorkspace(selectedDate, language) {
   const [workspace, setWorkspace] = useState(null);
+  const [loadedWeek, setLoadedWeek] = useState(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
   const [reloadVersion, setReloadVersion] = useState(0);
@@ -31,7 +32,10 @@ export function useDashboardWorkspace(selectedDate, language) {
 
       try {
         const result = await dashboardRequest(`/dashboard?${query}`, { signal });
-        if (!signal.aborted) setWorkspace(result);
+        if (!signal.aborted) {
+          setWorkspace(result);
+          setLoadedWeek(rangeStart.getTime());
+        }
       } catch (error) {
         if (!signal.aborted && error.name !== "AbortError") {
           setLoadError(translateError(error, language));
@@ -60,6 +64,7 @@ export function useDashboardWorkspace(selectedDate, language) {
     workspace,
     loading,
     loadError,
+    isChangingWeek: loadedWeek !== rangeStart.getTime(),
     rangeStart,
     rangeEnd,
     reloadVersion,

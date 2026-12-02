@@ -1,8 +1,15 @@
+import { subDays } from "date-fns";
 import { BookingStatus } from "./DashboardPrimitives.jsx";
 
 export function BookingsPage(props) {
   const {
     bookings,
+    rangeStart,
+    rangeEnd,
+    isChangingWeek,
+    loadError,
+    onRetry,
+    onWeekChange,
     employeeFilter,
     employees,
     filteredBookings,
@@ -18,7 +25,25 @@ export function BookingsPage(props) {
     t,
   } = props;
 
-  return <section className="dashboard-panel dashboard-bookings-panel">
+  const weekLabel = new Intl.DateTimeFormat(language === "et" ? "et-EE" : "en-GB", {
+    timeZone: localTimezone,
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  }).formatRange(rangeStart, subDays(rangeEnd, 1));
+
+  return <section className="dashboard-panel dashboard-bookings-panel" aria-labelledby="bookings-heading">
+    <header className="dashboard-bookings-heading">
+      <div>
+        <h1 id="bookings-heading">{t.bookings}</h1>
+        <p aria-live="polite">{weekLabel}</p>
+      </div>
+      <div className="dashboard-bookings-period">
+        <button type="button" className="secondary-button" aria-label={t.previousWeek} onClick={() => onWeekChange(-1)}>‹</button>
+        <button type="button" className="secondary-button" onClick={() => onWeekChange(0)}>{t.currentWeek}</button>
+        <button type="button" className="secondary-button" aria-label={t.nextWeek} onClick={() => onWeekChange(1)}>›</button>
+      </div>
+    </header>
     <div className="dashboard-list-filters">
       <label>
         <span>{t.filterEmployee}</span>
@@ -55,17 +80,26 @@ export function BookingsPage(props) {
         </select>
       </label>
     </div>
-    {filteredBookings.length ? (
-      <div className="dashboard-table-wrap">
+    {isChangingWeek ? (
+      loadError ? (
+        <div className="dashboard-error-state" role="alert">
+          <p>{loadError}</p>
+          <button type="button" className="secondary-button" onClick={onRetry}>{t.retry}</button>
+        </div>
+      ) : (
+        <p className="dashboard-empty-copy" role="status">{t.loading}</p>
+      )
+    ) : filteredBookings.length ? (
+      <div className="dashboard-table-wrap" role="region" aria-label={t.bookingsTable} tabIndex={0}>
         <table className="dashboard-bookings-table">
           <thead>
             <tr>
-              <th>{t.chooseDate}</th>
-              <th>{t.customerName}</th>
-              <th>{t.chooseService}</th>
-              <th>{t.chooseEmployee}</th>
-              <th>{t.bookingStatus}</th>
-              <th>{t.account}</th>
+              <th scope="col">{t.bookingTableTime}</th>
+              <th scope="col">{t.customerName}</th>
+              <th scope="col">{t.bookingTableService}</th>
+              <th scope="col">{t.bookingTableEmployee}</th>
+              <th scope="col">{t.bookingStatus}</th>
+              <th scope="col" aria-label={t.bookingDetails} />
             </tr>
           </thead>
           <tbody>

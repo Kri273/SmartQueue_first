@@ -1,17 +1,16 @@
-import bannerPlaceholder from "../../../assets/business-site/images/banner-placeholder.png";
 import { EmployeePortrait } from "../components/EmployeePortrait.jsx";
 import { ServiceCard } from "../components/ServiceCard.jsx";
 
 export function HomePage({ business, employees, language, services, slug, t }) {
   const bookingUrl = `/business/${encodeURIComponent(slug)}/book`;
-  const coverImage = business.coverImageUrl || bannerPlaceholder;
+  const coverImage = business.coverImageUrl;
 
   return (
     <>
-      <section className="business-hero">
-        <img className="business-hero-image" src={coverImage} alt="" />
+      <section className={coverImage ? "business-hero business-hero--with-cover" : "business-hero"}>
+        {coverImage && <img className="business-hero-image" src={coverImage} alt="" />}
         <div className="business-hero-content">
-          <span className="business-eyebrow">{business.heroWelcome || t.welcome}</span>
+          {business.heroWelcome && <span className="business-eyebrow">{business.heroWelcome}</span>}
           <h1>{business.heroTitle || t.heroTitle}</h1>
           <p>{business.description || t.heroDescription}</p>
           <div className="business-hero-actions">
@@ -28,7 +27,6 @@ export function HomePage({ business, employees, language, services, slug, t }) {
       <section className="business-section business-featured-section">
         <div className="business-section-heading">
           <div>
-            <span className="business-eyebrow">{business.name}</span>
             <h2>{t.featuredServices}</h2>
           </div>
           <a className="business-text-link" href={`/business/${encodeURIComponent(slug)}/services`}>
@@ -57,7 +55,6 @@ export function HomePage({ business, employees, language, services, slug, t }) {
         <section className="business-team-strip">
           <div className="business-section business-team-content">
             <div>
-              <span className="business-eyebrow">{t.about}</span>
               <h2>{t.ourTeam}</h2>
             </div>
             <div className="business-team-avatars" aria-label={t.ourTeam}>

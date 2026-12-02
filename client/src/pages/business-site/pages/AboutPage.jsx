@@ -1,13 +1,7 @@
-import bannerPlaceholder from "../../../assets/business-site/images/banner-placeholder.png";
-import galleryPlaceholder from "../../../assets/business-site/images/gallery-placeholder.png";
-import profilePlaceholder from "../../../assets/business-site/images/profile-placeholder.png";
 import { EmployeePortrait } from "../components/EmployeePortrait.jsx";
 
 export function AboutPage({ business, employees, slug, t }) {
-  const gallery =
-    business.galleryImageUrls?.length > 0
-      ? business.galleryImageUrls
-      : [bannerPlaceholder, galleryPlaceholder, profilePlaceholder];
+  const gallery = business.galleryImageUrls ?? [];
   const mapUrl = business.address
     ? `https://www.google.com/maps?q=${encodeURIComponent(business.address)}&output=embed`
     : "";
@@ -48,7 +42,7 @@ export function AboutPage({ business, employees, slug, t }) {
             </p>
           )}
           {!business.address && !business.contactPhone && !business.contactEmail && (
-            <p>{t.noAddress}</p>
+            <p>{t.noContact}</p>
           )}
         </section>
         <section className="business-map-card">
@@ -70,22 +64,24 @@ export function AboutPage({ business, employees, slug, t }) {
       <section className="business-gallery-section">
         <div className="business-section-heading">
           <div>
-            <span className="business-eyebrow">{business.name}</span>
             <h2>{t.gallery}</h2>
           </div>
         </div>
-        <div className="business-gallery-grid">
-          {gallery.slice(0, 6).map((image, index) => (
-            <img key={`${image}-${index}`} src={image} alt="" loading="lazy" />
-          ))}
-        </div>
+        {gallery.length ? (
+          <div className="business-gallery-grid">
+            {gallery.slice(0, 6).map((image, index) => (
+              <img key={`${image}-${index}`} src={image} alt="" loading="lazy" />
+            ))}
+          </div>
+        ) : (
+          <p className="business-empty-state">{t.noGalleryImages}</p>
+        )}
       </section>
 
       {employees.length > 0 && (
         <section className="business-about-team">
           <div className="business-section-heading">
             <div>
-              <span className="business-eyebrow">{t.about}</span>
               <h2>{t.ourTeam}</h2>
             </div>
           </div>

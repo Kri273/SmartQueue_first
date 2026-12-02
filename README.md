@@ -50,3 +50,21 @@ The Playwright end-to-end tests are in [`client/e2e/`](./client/e2e/). Install t
 The API's availability rules have focused Node.js tests in `server/test/`; run them from `server/` with `npm test`.
 
 The public API is available without authentication at `GET /api/public/businesses/:slug`, `GET /api/public/businesses/:slug/availability`, and `POST /api/public/businesses/:slug/bookings`. Public bookings use the same availability validation as dashboard bookings.
+
+## Tehniline ülevaade praktikaks
+
+| Osa | Vastutus rakenduses |
+|---|---|
+| React ja Vite | React kuvab sisselogimise, tööruumi ja kliendilehe. Vite käivitab arendusserveri ning koostab veebirakenduse. |
+| Express | API marsruut suunab päringu kontrollerisse. Tööruumi päringul kontrollitakse kasutaja JWT-d ja ettevõtte liikmesust. |
+| Broneerimisteenus | Nii tööruum kui ka kliendileht kasutavad sama teenust. See kontrollib töötaja ja teenuse seost ning arvutab vabad ajad tööaegade, puudumiste ja aktiivsete broneeringute põhjal. |
+| Prisma ja PostgreSQL | Prisma saadab päringud andmebaasi. Kliendikirje ja broneering salvestatakse ühes tehingus. Pärast vastava migratsiooni rakendamist keelab PostgreSQL ühe töötaja kattuvad aktiivsed broneeringud. |
+| Testid | Node.js-i testid kontrollivad ajareegleid ja API käitumist. Playwright kontrollib kasutaja tegevusi brauseris. API integratsioonitestid vajavad eraldi testandmebaasi. |
+
+Broneeringu viimaseks kontrolliks arvutab server valitud aja uuesti. Kui teine
+klient jõudis aja juba võtta, vastab API koodiga `409`. Külalisbroneeringu kinnitus kuvab teenuse, töötaja nime ja
+aja. Olemasoleva kliendi kontaktandmed jäävad külalisbroneeringul samaks.
+
+- [Broneerimisteenus ja ajareeglid](./server/src/services/bookingService.js)
+- [Andmemudel](./server/prisma/schema.prisma)
+- [API integratsioonitestid](./server/test/booking.integration.test.js)

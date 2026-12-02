@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { dashboardRequest } from "../../../services/authApi.js";
-import coverPlaceholder from "../../../assets/business-site/images/banner-placeholder.png";
+import { getBusinessBrandStyles } from "../../../utils/businessBrand.js";
 import "../../../styles/public-page-settings.css";
 
 const copy = {
@@ -142,9 +142,9 @@ export function PublicPageSettings({ business, canManage, language }) {
       <form className="public-page-settings-grid" onSubmit={saveSettings}>
         <section className="dashboard-panel public-page-settings-panel">
           <h2>{t.appearance}</h2>
-          <div className="public-page-preview">
-            <img src={values.coverImageUrl || coverPlaceholder} alt="" />
-            <strong>{business.name}</strong>
+          <div className="public-page-preview" style={getBusinessBrandStyles(values)}>
+            {values.coverImageUrl && <img src={values.coverImageUrl} alt="" />}
+            <strong>{values.heroTitle || business.name}</strong>
           </div>
           <label>
             <span>{t.brandLogo}</span>

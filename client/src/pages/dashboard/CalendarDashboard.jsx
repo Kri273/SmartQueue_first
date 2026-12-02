@@ -286,6 +286,7 @@ function CalendarDashboard() {
     workspace,
     loading,
     loadError,
+    isChangingWeek,
     rangeStart,
     rangeEnd,
     reloadVersion,
@@ -1181,6 +1182,14 @@ function CalendarDashboard() {
           {workspace && page === "bookings" && (
             <BookingsPage
               bookings={bookings}
+              rangeStart={rangeStart}
+              rangeEnd={rangeEnd}
+              isChangingWeek={isChangingWeek}
+              loadError={loadError}
+              onRetry={refreshWorkspace}
+              onWeekChange={(offset) => {
+                setSelectedDate((current) => offset === 0 ? new Date() : addDays(current, offset * 7));
+              }}
               employeeFilter={employeeFilter}
               employees={employees}
               filteredBookings={filteredBookings}

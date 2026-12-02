@@ -1,8 +1,5 @@
 import brandLogo from "../../../assets/SQcal.svg";
-
-function validColor(value, fallback) {
-  return /^#[0-9a-f]{6}$/i.test(value ?? "") ? value : fallback;
-}
+import { getBusinessBrandStyles } from "../../../utils/businessBrand.js";
 
 export function PublicSiteLayout({
   business,
@@ -13,19 +10,11 @@ export function PublicSiteLayout({
   view,
   t,
 }) {
-  const primaryColor = validColor(business.primaryColor, "#172e54");
-  const accentColor = validColor(business.accentColor, "#2663eb");
   const pageUrl = (page) =>
     page === "home" ? `/business/${encodeURIComponent(slug)}` : `/business/${encodeURIComponent(slug)}/${page}`;
 
   return (
-    <div
-      className="business-site"
-      style={{
-        "--business-primary": primaryColor,
-        "--business-accent": accentColor,
-      }}
-    >
+    <div className="business-site" style={getBusinessBrandStyles(business)}>
       <header className="business-site-header">
         <a className="business-site-brand" href={pageUrl("home")}>
           <img

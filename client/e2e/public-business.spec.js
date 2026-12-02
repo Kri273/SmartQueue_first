@@ -34,10 +34,10 @@ const employee = {
   employeeServices: [{ serviceId: service.id }],
 };
 
-async function mockPublicBusiness(page) {
+async function mockPublicBusiness(page, overrides = {}) {
   await page.route("**/api/public/businesses/demo-shop", async (route) => {
     await route.fulfill({
-      json: { business, services: [service], employees: [employee] },
+      json: { business, services: [service], employees: [employee], ...overrides },
     });
   });
 }
@@ -48,14 +48,15 @@ test("public business pages show services, about details, and a free map embed",
   await mockPublicBusiness(page);
   await page.goto("/business/demo-shop");
 
-  await expect(page.getByRole("heading", { name: "Hea enesetunne algab siit." })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Leia sobiv broneeringuaeg" })).toBeVisible();
+  await expect(page.locator(".business-hero-image")).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "Populaarsed teenused" })).toBeVisible();
   await expect(page.locator(".business-team-avatars img").first()).toHaveAttribute(
     "src",
     employee.profileImageUrl,
   );
   await page.getByRole("button", { name: "Keel: English" }).click();
-  await expect(page.getByRole("heading", { name: "Feel your best, starting here." })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Find a time that works for you" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Book a time" }).first()).toHaveAttribute(
     "href",
     "/business/demo-shop/book",
@@ -68,11 +69,31 @@ test("public business pages show services, about details, and a free map embed",
     /google\.com\/maps\?q=/,
   );
   await expect(page.getByRole("heading", { name: "Galerii" })).toBeVisible();
+  await expect(page.getByText("Galeriisse pole veel pilte lisatud.")).toBeVisible();
   await expect(page.locator(".business-person-card img").first()).toHaveAttribute(
     "src",
     employee.profileImageUrl,
   );
   await expect(page.getByText(employee.description)).toBeVisible();
+});
+
+test("public branding keeps light buttons readable and preserves configured photos", async ({ page }) => {
+  const photo = employee.profileImageUrl;
+  await page.setViewportSize({ width: 390, height: 844 });
+  await mockPublicBusiness(page, {
+    business: { ...business, primaryColor: "#ffffff", accentColor: "#f8e98e", coverImageUrl: photo, galleryImageUrls: [photo] },
+    employees: [{ ...employee, profileImageUrl: null }],
+  });
+  await page.goto("/business/demo-shop");
+  await expect(page.locator(".business-hero-image")).toHaveAttribute("src", photo);
+  await expect(page.locator(".business-team-avatars .business-portrait-initials")).toHaveText("MK");
+  const bookLink = page.locator(".business-site-header").getByRole("link", { name: "Broneeri aeg" });
+  await expect(bookLink).toHaveCSS("color", "rgb(0, 0, 0)");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+
+  await page.getByRole("navigation").getByRole("link", { name: "Meist" }).click();
+  await expect(page.locator(".business-gallery-grid img")).toHaveAttribute("src", photo);
+  await expect(page.locator(".business-person-card .business-portrait-initials")).toHaveText("MK");
 });
 
 test("public booking selects a service, employee, available time, and confirms", async ({

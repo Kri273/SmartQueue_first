@@ -91,7 +91,7 @@
   overflow: hidden;
   padding: 16px;
   border-radius: 10px;
-  background: #e9edf3;
+  background: color-mix(in srgb, var(--business-primary) 30%, #101e34);
 }
 
 .public-page-preview::after {

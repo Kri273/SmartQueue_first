@@ -145,7 +145,7 @@ test("calendar view toggles and unread booking notification opens booking detail
 }) => {
   await openDashboard(page);
   const logo = page.locator(".dashboard-brand-logo");
-  await expect(logo).toHaveAttribute("src", /SQcal\.svg/);
+  await expect(logo).toHaveAttribute("src", /\/SQcal(?:-[\w-]+)?\.svg$/);
   expect((await logo.boundingBox()).width).toBeGreaterThan(32);
   const toolbarDate = page.locator(".dashboard-calendar-toolbar h2");
   await expect(toolbarDate).toContainText("–");
@@ -191,6 +191,52 @@ test("booking modal offers times and displays a server conflict inside the modal
   await expect(dialog.getByRole("alert")).toHaveText(
     "See aeg pole enam saadaval. Vali uus aeg.",
   );
+});
+
+test("the bookings list changes week without displaying stale rows", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const firstWorkspaceRequest = page.waitForRequest("**/api/dashboard?*");
+  await openDashboard(page);
+  const initialQuery = new URL((await firstWorkspaceRequest).url()).searchParams;
+  await page.getByRole("navigation").getByRole("button", { name: "Broneeringud" }).click();
+  await expect(page.getByRole("heading", { name: "Broneeringud" })).toBeVisible();
+  await expect(page.getByRole("row", { name: /Alex Client/ })).toBeVisible();
+  const tableRegion = page.getByRole("region", { name: "Broneeringute tabel" });
+  expect(await tableRegion.evaluate((region) => region.scrollWidth > region.clientWidth)).toBe(true);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+
+  const laterWorkspace = makeWorkspace();
+  laterWorkspace.bookings[0].customer.name = "Next Week Customer";
+  let releaseResponse;
+  const deferred = new Promise((resolve) => { releaseResponse = resolve; });
+  await page.route("**/api/dashboard?*", async (route) => {
+    await deferred;
+    await route.fulfill({ json: laterWorkspace });
+  });
+
+  try {
+    const nextRequest = page.waitForRequest("**/api/dashboard?*");
+    const bookingsSection = page.getByRole("region", { name: "Broneeringud", exact: true });
+    await bookingsSection.getByRole("button", { name: /järgmine/i }).click();
+    const nextQuery = new URL((await nextRequest).url()).searchParams;
+    const days = (new Date(nextQuery.get("from")) - new Date(initialQuery.get("from"))) / 86_400_000;
+    expect(Math.round(days)).toBe(7);
+    await expect(page.getByRole("row", { name: /Alex Client/ })).toHaveCount(0);
+    await expect(bookingsSection.getByRole("status")).toBeVisible();
+  } finally {
+    releaseResponse();
+  }
+  await expect(page.getByRole("row", { name: /Next Week Customer/ })).toBeVisible();
+
+  await page.route("**/api/dashboard?*", (route) =>
+    route.fulfill({ status: 503, json: { message: "Could not load the workspace." } }),
+  { times: 1 });
+  const bookingsSection = page.getByRole("region", { name: "Broneeringud", exact: true });
+  await bookingsSection.getByRole("button", { name: /järgmine/i }).click();
+  await expect(bookingsSection.getByRole("alert")).toBeVisible();
+  await expect(page.getByRole("row", { name: /Next Week Customer/ })).toHaveCount(0);
+  await bookingsSection.getByRole("alert").getByRole("button").click();
+  await expect(page.getByRole("row", { name: /Next Week Customer/ })).toBeVisible();
 });
 
 test("availability settings allow adding multiple work intervals", async ({
