@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 function getStoredReadIds(storageKey) {
   try {
@@ -16,7 +16,8 @@ function getStoredReadIds(storageKey) {
 
 export function DashboardNotifications({
   businessId,
-  bookings,
+  recentBookings,
+  upcomingBookings,
   getDateLabel,
   getTimeLabel,
   language,
@@ -25,34 +26,52 @@ export function DashboardNotifications({
   t,
 }) {
   const storageKey = `smartQueueReadBookings:${businessId}`;
-  const [isOpen, setIsOpen] = useState(false);
+  const [panel, setPanel] = useState(null);
   const [readIds, setReadIds] = useState(() => getStoredReadIds(storageKey));
   const containerRef = useRef(null);
+  const triggerRef = useRef(null);
+  const isOpen = panel !== null;
 
   useEffect(() => {
     if (!isOpen) return undefined;
 
     function closeOnOutsideClick(event) {
-      if (!containerRef.current?.contains(event.target)) setIsOpen(false);
+      if (!containerRef.current?.contains(event.target)) setPanel(null);
+    }
+
+    function closeOnEscape(event) {
+      if (event.key !== "Escape" || !containerRef.current?.contains(event.target)) return;
+      setPanel(null);
+      triggerRef.current?.focus();
     }
 
     document.addEventListener("pointerdown", closeOnOutsideClick);
+    document.addEventListener("keydown", closeOnEscape);
     return () => {
       document.removeEventListener("pointerdown", closeOnOutsideClick);
+      document.removeEventListener("keydown", closeOnEscape);
     };
   }, [isOpen]);
 
-  const unreadCount = useMemo(
-    () => bookings.filter((booking) => !readIds.includes(booking.id)).length,
-    [bookings, readIds],
-  );
+  const unreadIds = recentBookings.map(({ id }) => id).filter((id) => !readIds.includes(id));
+  const showingNew = Boolean(panel?.unreadIds.length);
+  const title = showingNew ? t.newBookings : t.notificationUpcomingBookings;
+  const bookings = !panel
+    ? []
+    : showingNew
+      ? recentBookings.filter(({ id }) => panel.unreadIds.includes(id))
+      : upcomingBookings.filter(({ startAt }) => Date.parse(startAt) >= panel.openedAt);
 
   function toggleMenu() {
-    const nextOpen = !isOpen;
-    setIsOpen(nextOpen);
-    if (!nextOpen) return;
+    if (isOpen) {
+      setPanel(null);
+      return;
+    }
 
-    const nextReadIds = [...new Set(bookings.map(({ id }) => id))];
+    setPanel({ unreadIds, openedAt: Date.now() });
+    if (!unreadIds.length) return;
+
+    const nextReadIds = recentBookings.map(({ id }) => id);
     setReadIds(nextReadIds);
     try {
       window.localStorage.setItem(storageKey, JSON.stringify(nextReadIds));
@@ -62,14 +81,15 @@ export function DashboardNotifications({
   }
 
   const unreadLabel =
-    unreadCount > 0
-      ? `${t.notifications}, ${unreadCount}`
+    unreadIds.length > 0
+      ? `${t.notifications}, ${unreadIds.length}`
       : t.notifications;
 
   return (
     <div className="dashboard-notifications" ref={containerRef}>
       <button
         type="button"
+        ref={triggerRef}
         className="notification-trigger"
         aria-label={unreadLabel}
         aria-haspopup="dialog"
@@ -88,17 +108,17 @@ export function DashboardNotifications({
           <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9" />
           <path d="M10 21h4" />
         </svg>
-        {unreadCount > 0 && <span className="notification-dot" aria-hidden="true" />}
+        {unreadIds.length > 0 && <span className="notification-dot" aria-hidden="true" />}
       </button>
 
       {isOpen && (
         <section
           className="notification-popover"
           role="dialog"
-          aria-label={t.newBookings}
+          aria-label={title}
         >
           <div className="notification-popover-heading">
-            <strong>{t.newBookings}</strong>
+            <strong>{title}</strong>
             {bookings.length > 0 && <span>{bookings.length}</span>}
           </div>
           {bookings.length ? (
@@ -108,7 +128,7 @@ export function DashboardNotifications({
                   <button
                     type="button"
                     onClick={() => {
-                      setIsOpen(false);
+                      setPanel(null);
                       onBookingClick(booking);
                     }}
                   >
@@ -129,7 +149,9 @@ export function DashboardNotifications({
               ))}
             </ul>
           ) : (
-            <p className="notification-empty">{t.noNewBookings}</p>
+            <p className="notification-empty">
+              {showingNew ? t.noNewBookings : t.noNotificationUpcomingBookings}
+            </p>
           )}
         </section>
       )}

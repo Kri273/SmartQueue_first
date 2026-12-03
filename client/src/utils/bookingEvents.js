@@ -13,6 +13,8 @@ export const serviceColors = [
   "#3c78a8",
 ];
 
+export const bookingStatuses = ["PENDING", "CONFIRMED", "COMPLETED", "NO_SHOW", "CANCELLED"];
+
 export function toCalendarEvent(booking, index = 0) {
   const color = booking.service?.color || serviceColors[index % serviceColors.length];
 

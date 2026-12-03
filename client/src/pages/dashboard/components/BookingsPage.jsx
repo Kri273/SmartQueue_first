@@ -1,4 +1,6 @@
 import { subDays } from "date-fns";
+import { bookingStatuses } from "../../../utils/bookingEvents.js";
+import { DashboardIcon } from "./DashboardIcon.jsx";
 import { BookingStatus } from "./DashboardPrimitives.jsx";
 
 export function BookingsPage(props) {
@@ -35,7 +37,7 @@ export function BookingsPage(props) {
   return <section className="dashboard-panel dashboard-bookings-panel" aria-labelledby="bookings-heading">
     <header className="dashboard-bookings-heading">
       <div>
-        <h1 id="bookings-heading">{t.bookings}</h1>
+        <h1 className="dashboard-section-title" id="bookings-heading">{t.bookings}</h1>
         <p aria-live="polite">{weekLabel}</p>
       </div>
       <div className="dashboard-bookings-period">
@@ -47,37 +49,37 @@ export function BookingsPage(props) {
     <div className="dashboard-list-filters">
       <label>
         <span>{t.filterEmployee}</span>
-        <select
-          value={employeeFilter}
-          onChange={(event) => setEmployeeFilter(event.target.value)}
-        >
-          <option value="all">{t.allEmployees}</option>
-          {employees.map((employee) => (
-            <option key={employee.id} value={employee.id}>
-              {employee.name}
-            </option>
-          ))}
-        </select>
+        <span className="dashboard-filter-control">
+          <select
+            value={employeeFilter}
+            onChange={(event) => setEmployeeFilter(event.target.value)}
+          >
+            <option value="all">{t.allEmployees}</option>
+            {employees.map((employee) => (
+              <option key={employee.id} value={employee.id}>
+                {employee.name}
+              </option>
+            ))}
+          </select>
+          <DashboardIcon name="chevronDown" />
+        </span>
       </label>
       <label>
         <span>{t.filterStatus}</span>
-        <select
-          value={statusFilter}
-          onChange={(event) => setStatusFilter(event.target.value)}
-        >
-          <option value="all">{t.allStatuses}</option>
-          {[
-            "PENDING",
-            "CONFIRMED",
-            "CANCELLED",
-            "COMPLETED",
-            "NO_SHOW",
-          ].map((status) => (
-            <option key={status} value={status}>
-              {getStatusLabel(status, t)}
-            </option>
-          ))}
-        </select>
+        <span className="dashboard-filter-control">
+          <select
+            value={statusFilter}
+            onChange={(event) => setStatusFilter(event.target.value)}
+          >
+            <option value="all">{t.allStatuses}</option>
+            {bookingStatuses.map((status) => (
+              <option key={status} value={status}>
+                {getStatusLabel(status, t)}
+              </option>
+            ))}
+          </select>
+          <DashboardIcon name="chevronDown" />
+        </span>
       </label>
     </div>
     {isChangingWeek ? (

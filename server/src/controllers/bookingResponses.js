@@ -1,15 +1,18 @@
 const { BookingError } = require("../services/bookingService");
+const { isUuid } = require("../utils/identifiers");
 
-function readAvailabilityQuery({ employeeId, serviceId, date }) {
-  if (
-    typeof employeeId !== "string" ||
-    typeof serviceId !== "string" ||
-    typeof date !== "string"
-  ) {
+function readAvailabilityResources({ employeeId, serviceId }) {
+  if (!isUuid(employeeId) || !isUuid(serviceId)) {
     throw new BookingError(400, "Choose an employee, service, and date.");
   }
+  return { employeeId, serviceId };
+}
 
-  return { employeeId, serviceId, date };
+function readAvailabilityQuery(query) {
+  if (typeof query.date !== "string") {
+    throw new BookingError(400, "Choose an employee, service, and date.");
+  }
+  return { ...readAvailabilityResources(query), date: query.date };
 }
 
 function sendBookingError(res, error, logMessage, message) {
@@ -21,4 +24,4 @@ function sendBookingError(res, error, logMessage, message) {
   return res.status(500).json({ message });
 }
 
-module.exports = { readAvailabilityQuery, sendBookingError };
+module.exports = { readAvailabilityQuery, readAvailabilityResources, sendBookingError };

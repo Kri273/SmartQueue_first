@@ -1,75 +1,79 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { usePreferredLanguage, workspaceLanguageKey } from "../../i18n/usePreferredLanguage.js";
 import { loginUser, registerUser } from "../../services/authApi.js";
+import { setHoverOrigin } from "../../utils/radialReveal.js";
+import { authTranslations, getAuthErrorMessage } from "./authTranslations.js";
 import "../../styles/auth.css";
 
 import logoSvgcal from "../../assets/SQcal.svg";
 
 function AuthPage({ mode }) {
   const isRegister = mode === "register";
+  const [language, setLanguage] = usePreferredLanguage(workspaceLanguageKey);
+  const t = authTranslations[language];
+  const title = isRegister ? t.registerTitle : t.loginTitle;
+  const languageLabel = `${t.language}: ${language === "et" ? "English" : "Eesti"}`;
   const [values, setValues] = useState({
     businessName: "",
     email: "",
     password: "",
   });
-  const [error, setError] = useState("");
-  const [success, setSuccess] = useState("");
+  const [error, setError] = useState(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const errorMessage = typeof error === "string" ? t[error] : error && getAuthErrorMessage(error, language);
+
+  useEffect(() => {
+    document.title = `${title} · SmartQueue`;
+  }, [title]);
 
   function updateField(event) {
     const { name, value } = event.target;
     setValues((current) => ({ ...current, [name]: value }));
-    setError("");
-    setSuccess("");
+    setError(null);
   }
 
   async function handleSubmit(event) {
     event.preventDefault();
-    setError("");
-    setSuccess("");
+    setError(null);
 
     const email = values.email.trim();
     const password = values.password;
     const businessName = values.businessName.trim();
 
     if (isRegister && !businessName) {
-      setError("Ettevõtte nimi on kohustuslik.");
+      setError("businessRequired");
       return;
     }
 
     if (isRegister && businessName.length > 160) {
-      setError("Ettevõtte nimi võib olla kuni 160 tähemärki pikk.");
+      setError("businessTooLong");
       return;
     }
 
     if (!email || !password) {
-      setError("E-post ja parool on kohustuslikud.");
+      setError("credentialsRequired");
+      return;
+    }
+
+    if (event.currentTarget.elements.namedItem("email").validity.typeMismatch) {
+      setError("invalidEmail");
       return;
     }
 
     if (isRegister && password.length < 8) {
-      setError("Parool peab olema vähemalt 8 tähemärki pikk.");
+      setError("shortPassword");
       return;
     }
 
     setIsSubmitting(true);
 
     try {
-      const result = isRegister
-        ? await registerUser({ businessName, email, password })
-        : await loginUser({ email, password });
-
-      if (result.token) {
-        window.location.assign("/dashboard");
-        return;
-      }
-
-      setSuccess(result.message || "Toiming õnnestus.");
+      await (isRegister
+        ? registerUser({ businessName, email, password })
+        : loginUser({ email, password }));
+      window.location.assign("/dashboard");
     } catch (requestError) {
-      setError(
-        requestError instanceof Error
-          ? requestError.message
-          : "Tekkis ootamatu viga. Proovi uuesti.",
-      );
+      setError(requestError instanceof Error ? requestError : "requestFailed");
     } finally {
       setIsSubmitting(false);
     }
@@ -79,7 +83,7 @@ function AuthPage({ mode }) {
     <div className="auth-shell">
       <aside className="auth-brand-panel">
         <a
-          aria-label="SmartQueue avaleht"
+          aria-label={t.home}
           className="auth-brand"
           href="/login"
         >
@@ -88,8 +92,8 @@ function AuthPage({ mode }) {
         </a>
 
         <div className="auth-brand-copy">
-          <p className="auth-brand-title">Broneeringud ja tööajad ühes kohas</p>
-          <p>Halda oma ettevõtte kalendrit ja lase klientidel ise aega broneerida.</p>
+          <p className="auth-brand-title">{t.brandTitle}</p>
+          <p>{t.brandDescription}</p>
         </div>
       </aside>
 
@@ -98,42 +102,51 @@ function AuthPage({ mode }) {
           aria-labelledby="auth-title"
           className="auth-card"
         >
-          <nav
-            aria-label="Konto toiming"
-            className="auth-mode-navigation"
-          >
-            <a
-              aria-current={!isRegister ? "page" : undefined}
-              className="auth-mode-link"
-              href="/login"
+          <div className="auth-controls">
+            <nav aria-label={t.accountAction} className="auth-mode-navigation">
+              <a
+                aria-current={!isRegister ? "page" : undefined}
+                className="auth-mode-link radial-reveal"
+                href="/login"
+                onPointerEnter={setHoverOrigin}
+              >
+                {t.signIn}
+              </a>
+              <a
+                aria-current={isRegister ? "page" : undefined}
+                className="auth-mode-link radial-reveal"
+                href="/register"
+                onPointerEnter={setHoverOrigin}
+              >
+                {t.createAccount}
+              </a>
+            </nav>
+            <button
+              type="button"
+              aria-label={languageLabel}
+              title={languageLabel}
+              className="auth-language-toggle"
+              onClick={() => setLanguage((current) => (current === "et" ? "en" : "et"))}
             >
-              Logi sisse
-            </a>
-            <a
-              aria-current={isRegister ? "page" : undefined}
-              className="auth-mode-link"
-              href="/register"
-            >
-              Loo konto
-            </a>
-          </nav>
-
-          <div className="auth-intro">
-            <h1 id="auth-title">
-              {isRegister ? "Loo ettevõtte konto" : "Logi tööruumi sisse"}
-            </h1>
-            <p>
-              {isRegister
-                ? "Alusta SmartQueue kasutamist oma ettevõttes."
-                : "Logi sisse, et hallata oma ettevõtte broneeringuid."}
-            </p>
+              {language === "et" ? "EN" : "ET"}
+            </button>
           </div>
 
-          <form className="auth-form" onSubmit={handleSubmit} aria-describedby={error ? "auth-error" : undefined}>
+          <div className="auth-intro">
+            <h1 id="auth-title">{title}</h1>
+            <p>{isRegister ? t.registerDescription : t.loginDescription}</p>
+          </div>
+
+          <form
+            className="auth-form"
+            onSubmit={handleSubmit}
+            aria-describedby={errorMessage ? "auth-error" : undefined}
+            noValidate
+          >
             {isRegister && (
               <div className="auth-field">
                 <label className="auth-field-label" htmlFor="businessName">
-                  Ettevõtte nimi:
+                  {t.businessName}
                 </label>
                 <input
                   autoComplete="organization"
@@ -142,7 +155,7 @@ function AuthPage({ mode }) {
                   maxLength={160}
                   name="businessName"
                   onChange={updateField}
-                  placeholder="Näiteks Minu ettevõte"
+                  placeholder={t.businessPlaceholder}
                   required
                   value={values.businessName}
                 />
@@ -151,7 +164,7 @@ function AuthPage({ mode }) {
 
             <div className="auth-field">
               <label className="auth-field-label" htmlFor="email">
-                E-posti aadress:
+                {t.email}
               </label>
               <input
                 autoComplete="email"
@@ -159,7 +172,7 @@ function AuthPage({ mode }) {
                 id="email"
                 name="email"
                 onChange={updateField}
-                placeholder="nimi@ettevote.ee"
+                placeholder={t.emailPlaceholder}
                 required
                 type="email"
                 value={values.email}
@@ -168,7 +181,7 @@ function AuthPage({ mode }) {
 
             <div className="auth-field">
               <label className="auth-field-label" htmlFor="password">
-                Parool:
+                {t.password}
               </label>
               <input
                 autoComplete={
@@ -180,7 +193,7 @@ function AuthPage({ mode }) {
                 name="password"
                 onChange={updateField}
                 placeholder={
-                  isRegister ? "Vähemalt 8 tähemärki" : "Sisesta parool"
+                  isRegister ? t.registerPasswordPlaceholder : t.loginPasswordPlaceholder
                 }
                 required
                 type="password"
@@ -188,28 +201,19 @@ function AuthPage({ mode }) {
               />
             </div>
 
-            {error && (
+            {errorMessage && (
               <p className="auth-notice auth-notice--error" id="auth-error" role="alert">
-                {error}
-              </p>
-            )}
-
-            {success && (
-              <p className="auth-notice auth-notice--success" role="status">
-                {success}
+                {errorMessage}
               </p>
             )}
 
             <button
-              className="auth-submit"
+              className="auth-submit radial-reveal"
               disabled={isSubmitting}
+              onPointerEnter={setHoverOrigin}
               type="submit"
             >
-              {isSubmitting
-                ? "Palun oota..."
-                : isRegister
-                  ? "Loo konto"
-                  : "Logi sisse"}
+              {isSubmitting ? t.submitting : isRegister ? t.createAccount : t.signIn}
             </button>
           </form>
         </section>

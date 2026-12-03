@@ -414,10 +414,7 @@ export function AvailabilityPage(props) {
 
       <section className="dashboard-panel settings-panel availability-panel">
         <div className="availability-panel-toolbar">
-          <PanelHeader
-            title={t.employeesTitle}
-            count={employees.length}
-          />
+          <PanelHeader title={t.employeesTitle} />
           {canManage && (
             <button
               type="button"
@@ -427,7 +424,7 @@ export function AvailabilityPage(props) {
               onClick={() => openEmployeeModal()}
             >
               <DashboardIcon name="add" />
-              {t.addEmployee}
+              <span className="availability-add-label">{t.addEmployee}</span>
             </button>
           )}
         </div>
@@ -496,10 +493,7 @@ export function AvailabilityPage(props) {
 
       <section className="dashboard-panel settings-panel availability-panel">
         <div className="availability-panel-toolbar">
-          <PanelHeader
-            title={t.servicesTitle}
-            count={services.length}
-          />
+          <PanelHeader title={t.servicesTitle} />
           {canManage && (
             <button
               type="button"
@@ -509,7 +503,7 @@ export function AvailabilityPage(props) {
               onClick={() => openServiceModal()}
             >
               <DashboardIcon name="add" />
-              {t.addService}
+              <span className="availability-add-label">{t.addService}</span>
             </button>
           )}
         </div>
@@ -593,10 +587,12 @@ export function AvailabilityPage(props) {
       </section>
 
       <section className="dashboard-panel settings-panel working-hours-panel availability-panel">
-        <PanelHeader
-          title={t.workingHoursTitle}
-          description={t.workingHoursHelp}
-        />
+        <div className="availability-panel-toolbar">
+          <PanelHeader
+            title={t.workingHoursTitle}
+            description={t.workingHoursHelp}
+          />
+        </div>
         {employees.length ? (
           <div className="employee-schedule-list">
             {employees.map((employee) => {
@@ -637,12 +633,10 @@ export function AvailabilityPage(props) {
                         )}
                       </small>
                     </span>
-                    <span
+                    <DashboardIcon
+                      name="chevronDown"
                       className="employee-schedule-chevron"
-                      aria-hidden="true"
-                    >
-                      ⌄
-                    </span>
+                    />
                   </summary>
                   <div className="employee-schedule-content">
                     {canManage && employees.length > 1 && (

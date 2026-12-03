@@ -137,6 +137,7 @@ function getAvailableSlots({
   durationMinutes,
   now = new Date(),
   slotIntervalMinutes = 15,
+  stopAtFirst = false,
 }) {
   const parsedDate = parseDateParts(dateValue);
   if (!parsedDate || !Number.isInteger(durationMinutes) || durationMinutes < 1) {
@@ -184,6 +185,7 @@ function getAvailableSlots({
       }
 
       slots.push({ startAt, endAt });
+      if (stopAtFirst) return slots;
     }
   }
 

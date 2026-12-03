@@ -1,3 +1,5 @@
+import { useEffect, useRef } from "react";
+
 export function DashboardStatCard({ label, value, detail, valueClassName = "" }) {
   return (
     <article className="dashboard-stat-card">
@@ -8,23 +10,13 @@ export function DashboardStatCard({ label, value, detail, valueClassName = "" })
   );
 }
 
-export function PanelHeader({
-  title,
-  description,
-  meta,
-  count,
-  countClassName = "settings-count",
-}) {
+export function PanelHeader({ title, description }) {
   return (
     <div className="dashboard-panel-heading">
       <div>
-        <h2>{title}</h2>
+        <h2 className="dashboard-section-title">{title}</h2>
         {description && <span>{description}</span>}
       </div>
-      {meta && <span>{meta}</span>}
-      {count !== undefined && (
-        <span className={countClassName}>{count}</span>
-      )}
     </div>
   );
 }
@@ -47,6 +39,50 @@ export function ModalFrame({
   saving,
   children,
 }) {
+  const dialogRef = useRef(null);
+
+  useEffect(() => {
+    const previousFocus = document.activeElement;
+    dialogRef.current.focus({ preventScroll: true });
+
+    return () => {
+      if (previousFocus instanceof HTMLElement && previousFocus.isConnected) {
+        previousFocus.focus({ preventScroll: true });
+      }
+    };
+  }, []);
+
+  function handleKeyDown(event) {
+    if (event.defaultPrevented) return;
+    if (event.key === "Escape" && !saving) {
+      event.preventDefault();
+      onClose();
+      return;
+    }
+    if (event.key !== "Tab") return;
+
+    const dialog = dialogRef.current;
+    const controls = Array.from(dialog.querySelectorAll(
+      "a[href], button, input, select, textarea, [tabindex]",
+    )).filter((control) =>
+      control.tabIndex >= 0 && !control.matches(":disabled") && control.getClientRects().length > 0,
+    );
+    const first = controls[0];
+    const last = controls.at(-1);
+    if (!first) {
+      event.preventDefault();
+      return;
+    }
+    const focused = document.activeElement;
+    if (event.shiftKey && (focused === first || focused === dialog)) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && focused === last) {
+      event.preventDefault();
+      first.focus();
+    }
+  }
+
   return (
     <div
       className="dashboard-modal-backdrop"
@@ -57,9 +93,12 @@ export function ModalFrame({
     >
       <section
         className={`dashboard-modal ${className}`}
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
+        tabIndex={-1}
+        onKeyDown={handleKeyDown}
       >
         <div className="dashboard-modal-heading">
           <div>

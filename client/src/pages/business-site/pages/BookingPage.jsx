@@ -13,6 +13,7 @@ import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { EmployeePortrait } from "../components/EmployeePortrait.jsx";
 import { publicRequest } from "../../../services/publicApi.js";
+import { getBusinessToday } from "../../../utils/bookingDates.js";
 import { formatPrice } from "../utils/formatPrice.js";
 
 function getTimeLabel(value, timezone, language) {
@@ -29,23 +30,6 @@ function getDateLabel(value, language) {
     day: "numeric",
     month: "long",
   }).format(value);
-}
-
-function getBusinessToday(timezone) {
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone: timezone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).formatToParts(new Date());
-  const values = Object.fromEntries(
-    parts.map(({ type, value }) => [type, value]),
-  );
-  return new Date(
-    Number(values.year),
-    Number(values.month) - 1,
-    Number(values.day),
-  );
 }
 
 export function BookingPage({
@@ -79,7 +63,6 @@ export function BookingPage({
   const [bookingError, setBookingError] = useState("");
   const [booking, setBooking] = useState(null);
   const [saving, setSaving] = useState(false);
-  const [reloadAvailability, setReloadAvailability] = useState(0);
   const locale = language === "et" ? et : enUS;
   const service = services.find((item) => item.id === selectedServiceId);
   const employee = employees.find((item) => item.id === selectedEmployeeId);
@@ -127,9 +110,11 @@ export function BookingPage({
           `/public/businesses/${encodeURIComponent(slug)}/availability?${query}`,
           { signal: controller.signal },
         );
-        setSlots(Array.isArray(result.slots) ? result.slots : []);
+        if (!controller.signal.aborted) {
+          setSlots(Array.isArray(result.slots) ? result.slots : []);
+        }
       } catch (error) {
-        if (error.name !== "AbortError") {
+        if (!controller.signal.aborted && error.name !== "AbortError") {
           setSlots([]);
           setAvailabilityError(t.loadFailed);
         }
@@ -143,7 +128,6 @@ export function BookingPage({
     return () => controller.abort();
   }, [
     employee,
-    reloadAvailability,
     selectedDate,
     service,
     slug,
@@ -177,10 +161,15 @@ export function BookingPage({
       );
       setBooking(result.booking);
       setStep(4);
-    } catch {
-      setBookingError(t.bookingFailed);
-      setSelectedSlot(null);
-      setReloadAvailability((version) => version + 1);
+    } catch (error) {
+      if (error.status === 409) {
+        setBookingError(t.bookingConflict);
+        setSelectedSlot(null);
+        setSlots([]);
+        setStep(2);
+      } else {
+        setBookingError(t.bookingFailed);
+      }
     } finally {
       setSaving(false);
     }
@@ -239,7 +228,11 @@ export function BookingPage({
       </div>
       <ol className="business-booking-steps" aria-label={t.bookingProgress}>
         {stepTitles.map((title, index) => (
-          <li className={index <= step ? "is-active" : ""} key={title}>
+          <li
+            className={index <= step ? "is-active" : ""}
+            aria-current={index === step ? "step" : undefined}
+            key={title}
+          >
             <span>{index + 1}</span>
             <strong>{title}</strong>
           </li>

@@ -1,6 +1,13 @@
 const prisma = require("../utils/prisma");
 const { parseDate } = require("../utils/dateTime");
+const { isUuid } = require("../utils/identifiers");
 const { findWorkspaceMembership, canManageWorkspace } = require("../services/workspaceAccess");
+const { activeBookingStatuses } = require("../utils/availability");
+
+const notificationBookingDetails = {
+  customer: { select: { id: true, name: true, email: true, phone: true } },
+  employee: { select: { id: true, name: true } },
+};
 
 const allowedServiceColors = new Set([
   "#2663eb",
@@ -54,12 +61,13 @@ async function getWorkspace(req, res) {
       });
     }
 
+    const now = new Date();
     const [
       employees,
       services,
       bookings,
-      waitingList,
       recentBookings,
+      upcomingBookings,
       user,
     ] = await Promise.all([
       prisma.employee.findMany({
@@ -89,29 +97,23 @@ async function getWorkspace(req, res) {
         },
         orderBy: { startAt: "asc" },
       }),
-      prisma.waitlistEntry.findMany({
+      prisma.booking.findMany({
         where: {
           businessId: membership.businessId,
-          status: "WAITING",
+          createdAt: { gte: new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000) },
         },
-        include: {
-          customer: { select: { id: true, name: true } },
-          service: { select: { id: true, name: true } },
-          employee: { select: { id: true, name: true } },
-        },
-        orderBy: { createdAt: "asc" },
-        take: 10,
+        include: notificationBookingDetails,
+        orderBy: { createdAt: "desc" },
+        take: 20,
       }),
       prisma.booking.findMany({
         where: {
           businessId: membership.businessId,
-          createdAt: { gte: new Date(Date.now() - 30 * 24 * 60 * 60 * 1000) },
+          startAt: { gte: now },
+          status: { in: activeBookingStatuses },
         },
-        include: {
-          customer: { select: { id: true, name: true, email: true, phone: true } },
-          employee: { select: { id: true, name: true } },
-        },
-        orderBy: { createdAt: "desc" },
+        include: notificationBookingDetails,
+        orderBy: [{ startAt: "asc" }, { id: "asc" }],
         take: 20,
       }),
       prisma.user.findUnique({
@@ -145,7 +147,7 @@ async function getWorkspace(req, res) {
       services,
       bookings,
       recentBookings,
-      waitingList,
+      upcomingBookings,
     });
   } catch (error) {
     console.error("Load dashboard error:", error);
@@ -481,7 +483,7 @@ async function createService(req, res) {
       price < 0 ||
       price > 99999999.99 ||
       employeeIds.length === 0 ||
-      employeeIds.some((id) => typeof id !== "string")
+      employeeIds.some((id) => !isUuid(id))
     ) {
       return res.status(400).json({ message: "Check the service details and assigned employees." });
     }
@@ -580,7 +582,7 @@ async function updateService(req, res) {
         (employeeIds !== undefined &&
           (!Array.isArray(employeeIds) ||
             employeeIds.length === 0 ||
-            employeeIds.some((id) => typeof id !== "string")))
+            employeeIds.some((id) => !isUuid(id))))
       ) {
         return res.status(400).json({ message: "Check the service name and description." });
       }

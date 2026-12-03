@@ -1,5 +1,5 @@
 import { zodResolver } from "@hookform/resolvers/zod";
-import { addDays, format, startOfWeek } from "date-fns";
+import { addDays, format } from "date-fns";
 import { enUS, et } from "date-fns/locale";
 import { useForm, useWatch } from "react-hook-form";
 import { useEffect, useMemo, useState } from "react";
@@ -8,8 +8,11 @@ import calendarIcon from "../../assets/calendar-icon.svg";
 import bookingsIcon from "../../assets/bookings-icon.svg";
 import logoSvgcal from "../../assets/SQcal.svg";
 import { translations, translateError } from "../../i18n/translations.js";
+import { usePreferredLanguage, workspaceLanguageKey } from "../../i18n/usePreferredLanguage.js";
 import { dashboardRequest } from "../../services/authApi.js";
+import { getDateKey } from "../../utils/bookingDates.js";
 import { serviceColors, toCalendarEvent } from "../../utils/bookingEvents.js";
+import { setHoverOrigin } from "../../utils/radialReveal.js";
 import { AvailabilityPage } from "./components/AvailabilityPage.jsx";
 import { BookingsPage } from "./components/BookingsPage.jsx";
 import {
@@ -18,10 +21,34 @@ import {
 } from "./components/BookingDialogs.jsx";
 import { CalendarOverview } from "./components/CalendarOverview.jsx";
 import { DashboardAccountMenu } from "./components/DashboardAccountMenu.jsx";
+import { DashboardIcon } from "./components/DashboardIcon.jsx";
 import { DashboardNotifications } from "./components/DashboardNotifications.jsx";
 import { PublicPageSettings } from "./components/PublicPageSettings.jsx";
 import { useDashboardWorkspace } from "./hooks/useDashboardWorkspace.js";
 import "../../styles/dashboard.css";
+
+const dashboardNavigation = [
+  {
+    page: "calendar",
+    label: "calendar",
+    icon: <img className="dashboard-nav-icon" src={calendarIcon} alt="" />,
+  },
+  {
+    page: "bookings",
+    label: "bookings",
+    icon: <img className="dashboard-nav-icon" src={bookingsIcon} alt="" />,
+  },
+  {
+    page: "availability",
+    label: "availability",
+    icon: <DashboardIcon name="clock" className="dashboard-nav-icon" />,
+  },
+  {
+    page: "public-page",
+    label: "publicPage",
+    icon: <DashboardIcon name="externalLink" className="dashboard-nav-icon" />,
+  },
+];
 
 const weekdays = [
   { dayOfWeek: 0, date: new Date(2026, 0, 4) },
@@ -79,19 +106,6 @@ const calendarTranslationsEt = {
   freeSlot: "Vaba aeg",
   book: "Broneeri",
 };
-
-function getDateKey(value, timeZone) {
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).formatToParts(new Date(value));
-  const values = Object.fromEntries(
-    parts.map(({ type, value: part }) => [type, part]),
-  );
-  return `${values.year}-${values.month}-${values.day}`;
-}
 
 function getTimeLabel(value, timeZone, language) {
   return new Intl.DateTimeFormat(language === "et" ? "et-EE" : "en-GB", {
@@ -200,41 +214,19 @@ function getStatusLabel(status, t) {
 
 function CalendarToolbar({
   date,
+  locale,
   onPrev,
   onNext,
   onToday,
   onViewChange,
   calendarView,
   t,
-  locale,
-  timezone,
 }) {
-  const weekStart = startOfWeek(date, { weekStartsOn: 1 });
-  const weekEnd = addDays(weekStart, 6);
-  const dateRange =
-    calendarView === "day"
-      ? new Intl.DateTimeFormat(locale.code === "et" ? "et-EE" : "en-GB", {
-          timeZone: timezone,
-          weekday: "long",
-          day: "numeric",
-          month: "long",
-          year: "numeric",
-        }).format(date)
-      : `${new Intl.DateTimeFormat(locale.code === "et" ? "et-EE" : "en-GB", {
-          timeZone: timezone,
-          day: "numeric",
-        }).format(weekStart)}–${new Intl.DateTimeFormat(locale.code === "et" ? "et-EE" : "en-GB", {
-          timeZone: timezone,
-          day: "numeric",
-          month: "long",
-          year: "numeric",
-        }).format(weekEnd)}`;
-
   return (
     <div className="dashboard-calendar-toolbar">
-      <div>
-        <h2>{dateRange}</h2>
-      </div>
+      <h2 className="dashboard-section-title" aria-live="polite">
+        {format(date, "LLLL yyyy", { locale })}
+      </h2>
       <div className="dashboard-calendar-controls">
         <button
           type="button"
@@ -268,7 +260,7 @@ function CalendarToolbar({
 }
 
 function CalendarDashboard() {
-  const [language, setLanguage] = useState("et");
+  const [language, setLanguage] = usePreferredLanguage(workspaceLanguageKey);
   const t = translations[language];
   const [theme, setTheme] = useState(() => {
     const savedTheme = window.localStorage.getItem("smartQueueTheme");
@@ -282,6 +274,9 @@ function CalendarDashboard() {
   const [selectedDate, setSelectedDate] = useState(() => new Date());
   const [calendarView, setCalendarView] = useState("week");
   const [page, setPage] = useState("calendar");
+  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const pageTitle = t[page === "public-page" ? "publicPage" : page];
+  const sidebarToggleLabel = sidebarOpen ? t.hideSidebar : t.showSidebar;
   const {
     workspace,
     loading,
@@ -306,6 +301,10 @@ function CalendarDashboard() {
   useEffect(() => {
     window.localStorage.setItem("smartQueueTheme", theme);
   }, [theme]);
+
+  useEffect(() => {
+    document.title = `${pageTitle} · SmartQueue`;
+  }, [pageTitle]);
 
   const bookingSchema = useMemo(
     () =>
@@ -441,7 +440,7 @@ function CalendarDashboard() {
       customerName: "",
       customerEmail: "",
       customerPhone: "",
-      date: new Date(),
+      date: null,
       time: "",
       serviceId: "",
       employeeId: "",
@@ -482,10 +481,6 @@ function CalendarDashboard() {
   const recentBookings = useMemo(
     () => workspace?.recentBookings ?? [],
     [workspace?.recentBookings],
-  );
-  const waitingList = useMemo(
-    () => workspace?.waitingList ?? [],
-    [workspace?.waitingList],
   );
   const business = workspace?.business;
   const role = workspace?.membership?.role;
@@ -707,12 +702,13 @@ function CalendarDashboard() {
   const openNewBooking = () => {
     setActionError("");
     setNotice("");
+    setAvailabilityResult(null);
     bookingForm.reset({
       customerName: "",
       customerEmail: "",
       customerPhone: "",
-      date: new Date(),
-      time: "09:00",
+      date: null,
+      time: "",
       serviceId: "",
       employeeId: "",
     });
@@ -907,18 +903,15 @@ function CalendarDashboard() {
     return saved;
   });
 
-  const updateBookingStatus = async (booking, status) => {
+  const updateBookingStatus = async (booking, status, onError) => {
     const saved = await executeAction(
       () =>
         dashboardRequest(`/dashboard/bookings/${booking.id}`, {
           method: "PATCH",
           body: { businessId: business.id, status },
         }),
-      status === "CANCELLED"
-        ? t.statusCancelled
-        : status === "CONFIRMED"
-          ? t.statusConfirmed
-          : t.statusCompleted,
+      getStatusLabel(status, t),
+      onError,
     );
     if (saved) setSelectedBooking(null);
   };
@@ -963,113 +956,72 @@ function CalendarDashboard() {
       <CalendarToolbar
         {...props}
         calendarView={calendarView}
+        locale={locale}
         onViewChange={setCalendarView}
         t={t}
-        locale={locale}
-        timezone={localTimezone}
       />
     );
     return Toolbar;
-  }, [calendarView, locale, localTimezone, setCalendarView, t]);
+  }, [calendarView, locale, setCalendarView, t]);
   const roleLabel = getRoleLabel(role, t);
 
   return (
     <div className="dashboard-shell flex min-h-screen" data-theme={theme}>
-      <aside className="dashboard-sidebar">
-        <div className="dashboard-brand">
-          <img className="dashboard-brand-logo" src={logoSvgcal} alt="" />
-          <span>SmartQueue</span>
-        </div>
-        <div className="dashboard-workspace-name">
-          {business?.name ?? t.workspaceCalendar}
-        </div>
+      <aside id="dashboard-sidebar" className="dashboard-sidebar" hidden={!sidebarOpen}>
+        <button type="button" className="dashboard-identity" onClick={() => setView("calendar")}>
+          <img className="dashboard-brand-logo" src={logoSvgcal} alt="" draggable={false} />
+          <span className="dashboard-identity-text">
+            <span className="dashboard-brand">SmartQueue</span>
+            <span className="dashboard-workspace-name">
+              {business?.name ?? t.workspaceCalendar}
+            </span>
+          </span>
+          <span className="sr-only"> · {t.calendar}</span>
+        </button>
         <div className="dashboard-nav-label">{t.management}</div>
         <nav className="dashboard-navigation" aria-label={t.management}>
-          <button
-            type="button"
-            className={
-              page === "calendar"
-                ? "dashboard-nav-item is-active flex items-center gap-3"
-                : "dashboard-nav-item flex items-center gap-3"
-            }
-            onClick={() => setView("calendar")}
-          >
-            <img className="dashboard-nav-icon" src={calendarIcon} alt="" />
-            <span>{t.calendar}</span>
-          </button>
-          <button
-            type="button"
-            className={
-              page === "bookings"
-                ? "dashboard-nav-item is-active flex items-center gap-3"
-                : "dashboard-nav-item flex items-center gap-3"
-            }
-            onClick={() => setView("bookings")}
-          >
-            <img className="dashboard-nav-icon" src={bookingsIcon} alt="" />
-            <span>{t.bookings}</span>
-          </button>
-          <button
-            type="button"
-            className={
-              page === "availability"
-                ? "dashboard-nav-item is-active flex items-center gap-3"
-                : "dashboard-nav-item flex items-center gap-3"
-            }
-            onClick={() => setView("availability")}
-          >
-            <span className="availability-nav-icon" aria-hidden="true">
-              ◷
-            </span>
-            <span>{t.availability}</span>
-          </button>
-          <button
-            type="button"
-            className={
-              page === "public-page"
-                ? "dashboard-nav-item is-active flex items-center gap-3"
-                : "dashboard-nav-item flex items-center gap-3"
-            }
-            onClick={() => setView("public-page")}
-          >
-            <span className="availability-nav-icon" aria-hidden="true">↗</span>
-            <span>{t.publicPage}</span>
-          </button>
+          {dashboardNavigation.map(({ page: destination, label, icon }) => (
+            <button
+              key={destination}
+              type="button"
+              className="dashboard-nav-item"
+              onClick={() => setView(destination)}
+              aria-current={page === destination ? "page" : undefined}
+            >
+              {icon}
+              <span>{t[label]}</span>
+            </button>
+          ))}
         </nav>
       </aside>
 
       <main className="dashboard-main">
         <header className="dashboard-topbar">
-          <div className="dashboard-breadcrumb">
-            {t.workspaceCalendar}
-            <span>/</span>
-            <strong aria-current="page">{page === "calendar"
-              ? t.calendar
-              : page === "bookings"
-                ? t.bookings
-                : page === "availability"
-                  ? t.availability
-                  : t.publicPage}</strong>
+          <div className="dashboard-topbar-leading">
+            <button
+              type="button"
+              className="dashboard-sidebar-toggle"
+              aria-controls="dashboard-sidebar"
+              aria-expanded={sidebarOpen}
+              aria-label={sidebarToggleLabel}
+              title={sidebarToggleLabel}
+              onClick={() => setSidebarOpen((open) => !open)}
+            >
+              <DashboardIcon name="sidebar" />
+            </button>
+            <div className="dashboard-breadcrumb">
+              <span>{t.workspaceCalendar}</span>
+              <span className="dashboard-breadcrumb-separator" aria-hidden="true">/</span>
+              <strong aria-current="page">{pageTitle}</strong>
+            </div>
           </div>
           <div className="dashboard-account">
-            <span className="dashboard-today">
-              {getDateLabel(
-                new Date(),
-                localTimezone,
-                language,
-                {
-                  weekday: "long",
-                  day: "numeric",
-                  month: "long",
-                  year: "numeric",
-                },
-              )}
-            </span>
             {workspace && business && (
               <DashboardNotifications
-                    key={business.id}
-                    businessId={business.id}
-                bookings={recentBookings}
+                key={business.id}
+                businessId={business.id}
+                recentBookings={recentBookings}
+                upcomingBookings={workspace.upcomingBookings ?? []}
                 getDateLabel={getDateLabel}
                 getTimeLabel={getTimeLabel}
                 language={language}
@@ -1107,7 +1059,7 @@ function CalendarDashboard() {
           </div>
         </header>
 
-        <div className="dashboard-content">
+        <div className={page === "calendar" ? "dashboard-content dashboard-content--calendar" : "dashboard-content"}>
           {workspace && page === "public-page" && (
             <PublicPageSettings
               business={business}
@@ -1159,7 +1111,6 @@ function CalendarDashboard() {
               localTimezone={localTimezone}
               employeeFilter={employeeFilter}
               employees={employees}
-              getDateLabel={getDateLabel}
               getTimeLabel={getTimeLabel}
               language={language}
               locale={locale}
@@ -1173,7 +1124,6 @@ function CalendarDashboard() {
               t={t}
               todaysBookings={todaysBookings}
               upcomingBooking={upcomingBooking}
-              waitingList={waitingList}
               weeklyOccupancy={weeklyOccupancy}
               theme={theme}
             />
@@ -1239,10 +1189,11 @@ function CalendarDashboard() {
         {workspace && ["calendar", "bookings"].includes(page) && (
           <button
             type="button"
-            className="dashboard-floating-booking-button"
+            className="dashboard-floating-booking-button radial-reveal"
             aria-label={t.newBooking}
             title={t.newBooking}
             onClick={openNewBooking}
+            onPointerEnter={setHoverOrigin}
           >
             <span aria-hidden="true">+</span>
             <span>{t.newBooking}</span>
@@ -1259,11 +1210,14 @@ function CalendarDashboard() {
           availabilityError={visibleAvailabilityError}
           availabilityLoading={visibleAvailabilityLoading}
           bookingForm={bookingForm}
+          bookingDate={bookingDate}
+          bookingEmployeeId={bookingEmployeeId}
           business={business}
           createBooking={createBooking}
           language={language}
           getTimeLabel={getTimeLabel}
           locale={locale}
+          reloadVersion={reloadVersion}
           selectedServiceId={selectedServiceId}
           saving={saving}
           setShowBookingForm={setShowBookingForm}
@@ -1274,6 +1228,7 @@ function CalendarDashboard() {
 
       {selectedBooking && workspace && (
         <BookingDetailsDialog
+          key={selectedBooking.id}
           getDateLabel={getDateLabel}
           getStatusLabel={getStatusLabel}
           getTimeLabel={getTimeLabel}

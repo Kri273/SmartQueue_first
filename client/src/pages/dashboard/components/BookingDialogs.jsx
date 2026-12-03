@@ -1,8 +1,13 @@
-import { startOfDay } from "date-fns";
-import { Controller, useWatch } from "react-hook-form";
+import { format } from "date-fns";
+import { useEffect, useState } from "react";
+import { useWatch } from "react-hook-form";
 import { DayPicker } from "react-day-picker";
 import "react-day-picker/style.css";
-import { BookingStatus, ModalFrame } from "./DashboardPrimitives.jsx";
+import { translateError } from "../../../i18n/translations.js";
+import { dashboardRequest } from "../../../services/authApi.js";
+import { getBusinessToday } from "../../../utils/bookingDates.js";
+import { bookingStatuses } from "../../../utils/bookingEvents.js";
+import { ModalFrame } from "./DashboardPrimitives.jsx";
 
 export function BookingDialog(props) {
   const {
@@ -12,12 +17,15 @@ export function BookingDialog(props) {
     availableSlots,
     availabilityError,
     availabilityLoading,
+    bookingDate,
+    bookingEmployeeId,
     bookingForm,
     business,
     createBooking,
     getTimeLabel,
     language,
     locale,
+    reloadVersion,
     selectedServiceId,
     saving,
     setShowBookingForm,
@@ -28,13 +36,68 @@ export function BookingDialog(props) {
     control: bookingForm.control,
     name: "time",
   });
+  const { id: businessId, timezone } = business;
+  const [businessToday] = useState(() => getBusinessToday(timezone));
+  const [month, setMonth] = useState(businessToday);
+  const [monthAvailability, setMonthAvailability] = useState(null);
+  const canLoadDates = Boolean(
+    selectedServiceId && availableBookingEmployees.some(({ id }) => id === bookingEmployeeId),
+  );
+  const monthValue = format(month, "yyyy-MM");
+  const monthKey = canLoadDates
+    ? [businessId, bookingEmployeeId, selectedServiceId, monthValue, reloadVersion, language].join(":")
+    : "";
+  const currentMonthAvailability = monthAvailability?.key === monthKey ? monthAvailability : null;
+  const availableDates = new Set(currentMonthAvailability?.dates ?? []);
+  const dateAvailable = bookingDate instanceof Date && availableDates.has(format(bookingDate, "yyyy-MM-dd"));
+  const times = dateAvailable ? availableSlots : [];
+  const dateLoading = canLoadDates && !currentMonthAvailability;
+
+  useEffect(() => {
+    if (!monthKey) return undefined;
+    const controller = new AbortController();
+    const query = new URLSearchParams({
+      businessId,
+      employeeId: bookingEmployeeId,
+      serviceId: selectedServiceId,
+      month: monthValue,
+    });
+    dashboardRequest(`/dashboard/availability/dates?${query}`, { signal: controller.signal })
+      .then(({ dates }) => {
+        if (!controller.signal.aborted) {
+          setMonthAvailability({ key: monthKey, dates: Array.isArray(dates) ? dates : [] });
+        }
+      })
+      .catch((error) => {
+        if (!controller.signal.aborted) {
+          setMonthAvailability({ key: monthKey, error: translateError(error, language) });
+        }
+      });
+    return () => controller.abort();
+  }, [businessId, bookingEmployeeId, selectedServiceId, monthValue, monthKey, language]);
+
+  function selectDate(date) {
+    if (date && date.getTime() === bookingDate?.getTime()) return;
+    bookingForm.setValue("date", date, { shouldDirty: true });
+    bookingForm.setValue("time", "");
+    bookingForm.clearErrors(["date", "time", "root.server"]);
+  }
+
+  function changeService(event) {
+    const assigned = activeServices.find(({ id }) => id === event.target.value)?.employeeServices;
+    if (!assigned?.some(({ employeeId }) => employeeId === bookingEmployeeId)) {
+      bookingForm.setValue("employeeId", "");
+    }
+    selectDate(null);
+  }
+
+  const timeAvailable = times.some(({ startAt }) => getTimeLabel(startAt, timezone, language) === selectedTime);
 
   return (
     <ModalFrame
       className="booking-modal"
       titleId="booking-modal-title"
       title={t.bookingTitle}
-      subtitle={t.bookingFormSubtitle}
       closeLabel={t.close}
       onClose={() => setShowBookingForm(false)}
       saving={saving}
@@ -108,7 +171,7 @@ export function BookingDialog(props) {
           <div className="form-two-columns">
             <label>
               <span>{t.chooseService}</span>
-              <select {...bookingForm.register("serviceId")}>
+              <select {...bookingForm.register("serviceId", { onChange: changeService })}>
                 <option value="">{t.chooseService}</option>
                 {activeServices.map((service) => (
                   <option key={service.id} value={service.id}>
@@ -125,7 +188,7 @@ export function BookingDialog(props) {
             <label>
               <span>{t.chooseEmployee}</span>
               <select
-                {...bookingForm.register("employeeId")}
+                {...bookingForm.register("employeeId", { onChange: () => selectDate(null) })}
                 disabled={!availableBookingEmployees.length}
                     >
                 <option value="">{t.chooseEmployee}</option>
@@ -150,83 +213,84 @@ export function BookingDialog(props) {
           <div className="booking-date-time-row">
             <div className="booking-datepicker">
               <span className="form-label">{t.chooseDate}</span>
-              <Controller
-                control={bookingForm.control}
-                name="date"
-                render={({ field }) => (
-                  <DayPicker
-                    mode="single"
-                    locale={locale}
-                    selected={field.value}
-                    onSelect={(date) => {
-                      field.onChange(date);
-                      bookingForm.clearErrors("root.server");
-                    }}
-                    disabled={{ before: startOfDay(new Date()) }}
-                    showOutsideDays
-                  />
-                )}
+              <DayPicker
+                mode="single"
+                required
+                locale={locale}
+                month={month}
+                startMonth={businessToday}
+                today={businessToday}
+                fixedWeeks
+                disableNavigation={!canLoadDates}
+                selected={dateAvailable ? bookingDate : undefined}
+                onSelect={selectDate}
+                onMonthChange={(nextMonth) => {
+                  setMonth(nextMonth);
+                  selectDate(null);
+                }}
+                disabled={(date) => !availableDates.has(format(date, "yyyy-MM-dd"))}
               />
+              {currentMonthAvailability?.error ? (
+                <p className="availability-message is-error" role="alert">{currentMonthAvailability.error}</p>
+              ) : canLoadDates && !dateLoading && !availableDates.size ? (
+                <p className="availability-message">{t.noAvailableDates}</p>
+              ) : null}
               {bookingForm.formState.errors.date && (
                 <small className="field-error">
                   {bookingForm.formState.errors.date.message}
                 </small>
               )}
             </div>
-            <fieldset className="available-times-fieldset">
-              <legend>{t.availableTimes}</legend>
-              {availabilityLoading ? (
-                <p className="availability-message" role="status">
-                  {t.loadingAvailability}
-                </p>
-              ) : availabilityError ? (
-                <p className="availability-message is-error" role="alert">
-                  {availabilityError}
-                </p>
-              ) : availableSlots.length ? (
-                <div className="available-time-options">
-                  {availableSlots.map((slot) => {
-                    const time = getTimeLabel(
-                      slot.startAt,
-                      business.timezone,
-                      language,
-                    );
-                    return (
-                      <button
-                        key={slot.startAt}
-                        type="button"
-                        className={
-                          selectedTime === time
-                            ? "available-time-option is-selected"
-                            : "available-time-option"
-                        }
-                        aria-pressed={selectedTime === time}
-                        onClick={() => {
-                          bookingForm.setValue("time", time, {
-                            shouldDirty: true,
-                            shouldValidate: true,
-                          });
-                          bookingForm.clearErrors("root.server");
-                        }}
-                      >
-                        {time}
-                      </button>
-                    );
-                  })}
-                </div>
-              ) : selectedServiceId && bookingForm.getValues("employeeId") ? (
-                <p className="availability-message">{t.noAvailableTimes}</p>
-              ) : (
-                <p className="availability-message">
-                  {t.selectBookingDetails}
-                </p>
-              )}
-              {bookingForm.formState.errors.time && (
-                <small className="field-error">
-                  {bookingForm.formState.errors.time.message}
-                </small>
-              )}
-            </fieldset>
+            <div className="booking-time-panel" role="group" aria-labelledby="booking-time-heading">
+              <span className="form-label" id="booking-time-heading">{t.availableTimes}</span>
+              <div className="booking-time-panel-body">
+                {dateLoading || (dateAvailable && availabilityLoading) ? (
+                  <p className="availability-message" role="status">
+                    {t.loadingAvailability}
+                  </p>
+                ) : dateAvailable && availabilityError ? (
+                  <p className="availability-message is-error" role="alert">
+                    {availabilityError}
+                  </p>
+                ) : times.length ? (
+                  <div className="available-time-options">
+                    {times.map((slot) => {
+                      const time = getTimeLabel(slot.startAt, timezone, language);
+                      return (
+                        <button
+                          key={slot.startAt}
+                          type="button"
+                          className={
+                            selectedTime === time
+                              ? "available-time-option is-selected"
+                              : "available-time-option"
+                          }
+                          aria-pressed={selectedTime === time}
+                          onClick={() => {
+                            bookingForm.setValue("time", time, {
+                              shouldDirty: true,
+                              shouldValidate: true,
+                            });
+                            bookingForm.clearErrors("root.server");
+                          }}
+                        >
+                          {time}
+                        </button>
+                      );
+                    })}
+                  </div>
+                ) : bookingDate ? (
+                  <p className="availability-message">{t.noAvailableTimes}</p>
+                ) : (
+                  <p className="availability-message">{t.selectBookingDetails}</p>
+                )}
+                {bookingForm.formState.errors.time && (
+                  <small className="field-error">
+                    {bookingForm.formState.errors.time.message}
+                  </small>
+                )}
+              </div>
+            </div>
           </div>
           <div className="dashboard-modal-actions">
             <button
@@ -240,7 +304,7 @@ export function BookingDialog(props) {
             <button
               type="submit"
               className="primary-button"
-              disabled={saving || availabilityLoading || !selectedTime}
+              disabled={saving || availabilityLoading || !timeAvailable}
                   >
               {saving ? t.saving : t.createBooking}
             </button>
@@ -264,6 +328,16 @@ export function BookingDetailsDialog(props) {
     t,
     updateBookingStatus,
   } = props;
+  const [status, setStatus] = useState(selectedBooking.status);
+  const [statusError, setStatusError] = useState("");
+
+  function submitStatus(event) {
+    event.preventDefault();
+    if (saving || status === selectedBooking.status) return;
+    if (status === "CANCELLED" && !window.confirm(t.cancelConfirm)) return;
+    setStatusError("");
+    updateBookingStatus(selectedBooking, status, setStatusError);
+  }
 
   return (
     <ModalFrame
@@ -284,72 +358,66 @@ export function BookingDetailsDialog(props) {
       onClose={() => setSelectedBooking(null)}
       saving={saving}
     >
-      <dl className="booking-details-list">
-        <div>
-          <dt>{t.customerDetails}</dt>
-          <dd>
-            {selectedBooking.customer.name}
-            <small>{selectedBooking.customer.email}</small>
-          </dd>
-        </div>
-        <div>
-          <dt>{t.chooseService}</dt>
-          <dd>{selectedBooking.serviceName}</dd>
-        </div>
-        <div>
-          <dt>{t.chooseEmployee}</dt>
-          <dd>{selectedBooking.employee.name}</dd>
-        </div>
-        <div>
-          {" "}
-          <dt>{t.bookingStatus}</dt>
-          <dd>
-            <BookingStatus
-              status={selectedBooking.status}
-              label={getStatusLabel(selectedBooking.status, t)}
-            />
-          </dd>
-        </div>
-      </dl>
-      <div className="dashboard-modal-actions">
-        {selectedBooking.status === "PENDING" && (
+      <form onSubmit={submitStatus}>
+        <dl className="booking-details-list">
+          <div>
+            <dt>{t.customerDetails}</dt>
+            <dd>
+              {selectedBooking.customer.name}
+              <small>{selectedBooking.customer.email}</small>
+              {selectedBooking.customer.phone && <small>{selectedBooking.customer.phone}</small>}
+            </dd>
+          </div>
+          <div>
+            <dt>{t.bookingService}</dt>
+            <dd>{selectedBooking.serviceName}</dd>
+          </div>
+          <div>
+            <dt>{t.bookingEmployee}</dt>
+            <dd>{selectedBooking.employee.name}</dd>
+          </div>
+          <div>
+            <dt><label htmlFor="booking-details-status">{t.bookingStatus}</label></dt>
+            <dd>
+              <select
+                id="booking-details-status"
+                className={`booking-details-status status-${status.toLowerCase()}`}
+                value={status}
+                disabled={saving}
+                onKeyDown={(event) => {
+                  if (
+                    event.key === "Escape" &&
+                    CSS.supports("selector(:open)") &&
+                    event.currentTarget.matches(":open")
+                  ) {
+                    event.stopPropagation();
+                  }
+                }}
+                onChange={(event) => {
+                  setStatus(event.target.value);
+                  setStatusError("");
+                }}
+              >
+                {bookingStatuses.map((option) => (
+                  <option key={option} value={option} className={`status-${option.toLowerCase()}`}>
+                    {getStatusLabel(option, t)}
+                  </option>
+                ))}
+              </select>
+            </dd>
+          </div>
+        </dl>
+        {statusError && <p className="field-error" role="alert">{statusError}</p>}
+        <div className="dashboard-modal-actions">
           <button
-            type="button"
-            className="secondary-button"
-            onClick={() =>
-              updateBookingStatus(selectedBooking, "CONFIRMED")
-            }
-            disabled={saving}
+            type="submit"
+            className="primary-button"
+            disabled={saving || status === selectedBooking.status}
           >
-            {t.confirm}
+            {saving ? t.saving : t.saveChanges}
           </button>
-        )}
-        {["PENDING", "CONFIRMED"].includes(selectedBooking.status) && (
-          <>
-            <button
-              type="button"
-              className="danger-text-button"
-              onClick={() => {
-                if (window.confirm(t.cancelConfirm))
-                  updateBookingStatus(selectedBooking, "CANCELLED");
-              }}
-              disabled={saving}
-                  >
-              {t.cancelBooking}
-            </button>
-            <button
-              type="button"
-              className="primary-button"
-              onClick={() =>
-                updateBookingStatus(selectedBooking, "COMPLETED")
-              }
-              disabled={saving}
-                  >
-              {t.complete}
-            </button>
-          </>
-        )}
-      </div>
+        </div>
+      </form>
     </ModalFrame>
   );
 }

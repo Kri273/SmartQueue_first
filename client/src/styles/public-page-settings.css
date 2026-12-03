@@ -39,12 +39,6 @@
   padding: 22px;
 }
 
-.public-page-settings-panel h2 {
-  margin: 0;
-  color: #172e54;
-  font-size: 18px;
-}
-
 .public-page-settings-panel > label {
   display: grid;
   gap: 7px;

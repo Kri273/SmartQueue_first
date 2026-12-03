@@ -141,7 +141,7 @@ export function PublicPageSettings({ business, canManage, language }) {
 
       <form className="public-page-settings-grid" onSubmit={saveSettings}>
         <section className="dashboard-panel public-page-settings-panel">
-          <h2>{t.appearance}</h2>
+          <h2 className="dashboard-section-title">{t.appearance}</h2>
           <div className="public-page-preview" style={getBusinessBrandStyles(values)}>
             {values.coverImageUrl && <img src={values.coverImageUrl} alt="" />}
             <strong>{values.heroTitle || business.name}</strong>
@@ -207,7 +207,7 @@ export function PublicPageSettings({ business, canManage, language }) {
         </section>
 
         <section className="dashboard-panel public-page-settings-panel">
-          <h2>{t.details}</h2>
+          <h2 className="dashboard-section-title">{t.details}</h2>
           <label>
             <span>{t.heroWelcome}</span>
             <input

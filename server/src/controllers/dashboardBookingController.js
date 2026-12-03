@@ -1,6 +1,6 @@
 const bookingService = require("../services/bookingService");
 const { findWorkspaceMembership } = require("../services/workspaceAccess");
-const { readAvailabilityQuery, sendBookingError } = require("./bookingResponses");
+const { readAvailabilityQuery, readAvailabilityResources, sendBookingError } = require("./bookingResponses");
 
 const workspaceNotFound = { message: "Workspace not found for this account." };
 
@@ -14,6 +14,21 @@ async function getAvailability(req, res) {
     return res.json({ slots });
   } catch (error) {
     return sendBookingError(res, error, "Load booking availability error:", "Could not load available booking times.");
+  }
+}
+
+async function getAvailableDates(req, res) {
+  try {
+    const membership = await findWorkspaceMembership(req.userId, req.query.businessId);
+    if (!membership) return res.status(404).json(workspaceNotFound);
+
+    const dates = await bookingService.listAvailableDates(membership.business, {
+      ...readAvailabilityResources(req.query),
+      month: req.query.month,
+    });
+    return res.json({ dates });
+  } catch (error) {
+    return sendBookingError(res, error, "Load booking dates error:", "Could not load available booking dates.");
   }
 }
 
@@ -45,4 +60,4 @@ async function updateBooking(req, res) {
   }
 }
 
-module.exports = { createBooking, getAvailability, updateBooking };
+module.exports = { createBooking, getAvailability, getAvailableDates, updateBooking };

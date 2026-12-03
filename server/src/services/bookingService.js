@@ -1,5 +1,6 @@
 const prisma = require("../utils/prisma");
 const { parseDate } = require("../utils/dateTime");
+const { isUuid } = require("../utils/identifiers");
 const {
   activeBookingStatuses,
   getAvailableSlots,
@@ -43,11 +44,11 @@ function isAssigned(employee, service) {
   return service.employeeServices.some(({ employeeId }) => employeeId === employee.id);
 }
 
-async function getSlots({ employee, service, date, timezone, dayBounds }) {
+async function findBusyIntervals(employeeId, bounds) {
   const overlap = {
-    employeeId: employee.id,
-    startAt: { lt: dayBounds.end },
-    endAt: { gt: dayBounds.start },
+    employeeId,
+    startAt: { lt: bounds.end },
+    endAt: { gt: bounds.start },
   };
   const [timeOff, bookings] = await Promise.all([
     prisma.timeOff.findMany({
@@ -60,31 +61,80 @@ async function getSlots({ employee, service, date, timezone, dayBounds }) {
     }),
   ]);
 
+  return { timeOff, bookings };
+}
+
+async function getSlots({ employee, service, date, timezone, dayBounds }) {
+  const busyIntervals = await findBusyIntervals(employee.id, dayBounds);
   return getAvailableSlots({
     dateValue: date,
     timezone,
     workingHours: employee.workingHours,
-    timeOff,
-    bookings,
+    ...busyIntervals,
     durationMinutes: service.durationMinutes,
   });
 }
 
-async function listAvailability(business, { employeeId, serviceId, date }) {
-  let dayBounds;
+function readDayBounds(date, timezone) {
   try {
-    dayBounds = getBusinessDayBounds(date, business.timezone);
+    return getBusinessDayBounds(date, timezone);
   } catch (error) {
     if (error.message === "INVALID_DATE" || error.message === "INVALID_LOCAL_TIME") {
       throw new BookingError(400, "Choose a valid business date.");
     }
     throw error;
   }
+}
 
+async function listAvailability(business, { employeeId, serviceId, date }) {
+  const dayBounds = readDayBounds(date, business.timezone);
   const [employee, service] = await findBookingResources(business.id, employeeId, serviceId);
   if (!employee || !service || !isAssigned(employee, service)) return [];
 
   return getSlots({ employee, service, date, timezone: business.timezone, dayBounds });
+}
+
+async function listAvailableDates(business, { employeeId, serviceId, month }) {
+  if (typeof month !== "string" || !/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) {
+    throw new BookingError(400, "Choose a valid business month.");
+  }
+
+  const { timezone } = business;
+  const now = new Date();
+  const today = getLocalDateValue(now, timezone);
+  const firstDate = `${month}-01`;
+  const firstDay = readDayBounds(firstDate, timezone);
+  if (month < today.slice(0, 7)) return [];
+
+  const [year, monthNumber] = month.split("-").map(Number);
+  const lastDate = new Date(Date.UTC(year, monthNumber, 0)).toISOString().slice(0, 10);
+  const lastDay = readDayBounds(lastDate, timezone);
+  const [employee, service] = await findBookingResources(business.id, employeeId, serviceId);
+  if (!employee || !service || !isAssigned(employee, service)) return [];
+
+  const busyIntervals = await findBusyIntervals(employee.id, {
+    start: firstDay.start,
+    end: lastDay.end,
+  });
+  const dates = [];
+  for (
+    const day = new Date(`${today > firstDate ? today : firstDate}T00:00:00Z`);
+    day.getUTCMonth() === monthNumber - 1;
+    day.setUTCDate(day.getUTCDate() + 1)
+  ) {
+    const dateValue = day.toISOString().slice(0, 10);
+    const slots = getAvailableSlots({
+      dateValue,
+      timezone,
+      workingHours: employee.workingHours,
+      ...busyIntervals,
+      durationMinutes: service.durationMinutes,
+      now,
+      stopAtFirst: true,
+    });
+    if (slots.length) dates.push(dateValue);
+  }
+  return dates;
 }
 
 function trimText(value) {
@@ -121,8 +171,8 @@ async function createBooking(business, input, { isPublic = false } = {}) {
     customerEmail.length > 320 ||
     customerPhone.length > 40 ||
     !startAt ||
-    typeof employeeId !== "string" ||
-    typeof serviceId !== "string"
+    !isUuid(employeeId) ||
+    !isUuid(serviceId)
   ) {
     throw new BookingError(400, "Check the customer and booking details.");
   }
@@ -215,4 +265,4 @@ async function updateBookingStatus(businessId, bookingId, status) {
   }
 }
 
-module.exports = { BookingError, createBooking, listAvailability, updateBookingStatus };
+module.exports = { BookingError, createBooking, listAvailability, listAvailableDates, updateBookingStatus };

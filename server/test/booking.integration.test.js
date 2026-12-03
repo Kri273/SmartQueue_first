@@ -118,6 +118,30 @@ test("booking and auth API against PostgreSQL", { skip: !databaseUrl }, async (t
       },
     });
 
+  await t.test("malformed request bodies and record IDs produce client errors", async () => {
+    const malformedJson = await fetch(`${baseUrl}/auth/register`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: "{",
+    });
+    assert.equal(malformedJson.status, 400);
+    assert.deepEqual(await malformedJson.json(), { message: "Send valid JSON data." });
+
+    const invalidWorkspace = await request("/dashboard?businessId=invalid", { token });
+    assert.equal(invalidWorkspace.status, 400);
+    const invalidBooking = await request(`${dashboardPath}/invalid`, {
+      method: "PATCH",
+      token,
+      data: { businessId: business.id, status: "CONFIRMED" },
+    });
+    assert.equal(invalidBooking.status, 400);
+    const invalidEmployee = await createBooking(publicPath, "09:00", {
+      customerName: "Test Customer",
+      employeeId: "invalid",
+    });
+    assert.equal(invalidEmployee.status, 400);
+  });
+
   await t.test("health and both availability routes use the configured database", async () => {
     const health = await request("/health/database");
     assert.deepEqual(health, { status: 200, body: { database: "connected" } });
@@ -244,6 +268,37 @@ test("booking and auth API against PostgreSQL", { skip: !databaseUrl }, async (t
     assert.equal(booking.status, "CANCELLED");
   });
 
+  await t.test("dashboard upcoming bookings span weeks and exclude cancelled and past appointments", async () => {
+    const active = await createBooking(dashboardPath, "16:00", { customerName: "Upcoming Client" }, token);
+    const past = await createBooking(dashboardPath, "16:30", { customerName: "Past Client" }, token);
+    assert.equal(active.status, 201);
+    assert.equal(past.status, 201);
+    await prisma.booking.update({
+      where: { id: active.body.booking.id },
+      data: { createdAt: new Date(Date.now() - 40 * 86_400_000) },
+    });
+    await prisma.booking.update({
+      where: { id: past.body.booking.id },
+      data: {
+        startAt: new Date(Date.now() - 86_400_000),
+        endAt: new Date(Date.now() - 86_400_000 + 30 * 60_000),
+      },
+    });
+    const range = new URLSearchParams({
+      from: new Date(Date.now() - 14 * 86_400_000).toISOString(),
+      to: new Date(Date.now() - 7 * 86_400_000).toISOString(),
+    });
+    const workspace = await request(`/dashboard?${range}`, { token });
+    assert.equal(workspace.status, 200);
+    assert.equal(workspace.body.bookings.length, 0);
+    assert.ok(workspace.body.upcomingBookings.some(({ id }) => id === active.body.booking.id));
+    assert.ok(!workspace.body.recentBookings.some(({ id }) => id === active.body.booking.id));
+    assert.ok(workspace.body.recentBookings.some(({ id }) => id === past.body.booking.id));
+    assert.ok(workspace.body.upcomingBookings.every(({ startAt, status }) =>
+      new Date(startAt) > new Date() && ["PENDING", "CONFIRMED"].includes(status),
+    ));
+  });
+
   await t.test("workspace membership scopes booking changes and preserves staff permissions", async () => {
     const otherAccount = await request("/auth/register", {
       method: "POST",
@@ -283,5 +338,36 @@ test("booking and auth API against PostgreSQL", { skip: !databaseUrl }, async (t
       dashboardPath, "15:30", { customerName: "Test Customer" }, otherToken,
     );
     assert.equal(staffBooking.status, 201);
+  });
+
+  await t.test("dashboard date picker lists days with bookable times in the requested month", async () => {
+    const query = new URLSearchParams({
+      businessId: business.id,
+      employeeId: employee.id,
+      serviceId: service.id,
+      month: bookingDate.slice(0, 7),
+    });
+    const path = `/dashboard/availability/dates?${query}`;
+    const available = await request(path, { token });
+    assert.equal(available.status, 200);
+    assert.ok(available.body.dates.includes(bookingDate));
+    assert.ok(available.body.dates.every((day) => new Date(day).getUTCDay() === date.getUTCDay()));
+
+    await prisma.timeOff.create({
+      data: {
+        employeeId: employee.id,
+        startAt: new Date(`${bookingDate}T09:00:00Z`),
+        endAt: new Date(`${bookingDate}T17:00:00Z`),
+      },
+    });
+    const blocked = await request(path, { token });
+    assert.deepEqual(blocked, {
+      status: 200,
+      body: { dates: available.body.dates.filter((day) => day !== bookingDate) },
+    });
+
+    query.set("month", "2026-13");
+    const invalid = await request(`/dashboard/availability/dates?${query}`, { token });
+    assert.equal(invalid.status, 400);
   });
 });

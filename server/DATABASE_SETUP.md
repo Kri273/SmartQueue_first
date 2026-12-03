@@ -57,6 +57,25 @@ copy and resolve any conflicts with the business before applying it to an existi
 Databases that already have the original named exclusion constraint can retain it.
 `booking-constraints.sql` is the earlier reference file.
 
+On an existing database, run these read-only checks in the query tool before deploying.
+Both counts should be zero. A new empty database has no bookings table until the first migration.
+
+```sql
+SELECT COUNT(*) AS invalid_active_intervals
+FROM bookings
+WHERE status IN ('PENDING', 'CONFIRMED') AND start_at >= end_at;
+
+SELECT COUNT(*) AS overlapping_active_pairs
+FROM bookings AS a
+JOIN bookings AS b
+  ON a.employee_id = b.employee_id
+ AND a.id < b.id
+ AND a.start_at < b.end_at
+ AND b.start_at < a.end_at
+WHERE a.status IN ('PENDING', 'CONFIRMED')
+  AND b.status IN ('PENDING', 'CONFIRMED');
+```
+
 ## 5. Use Prisma Client in Express
 
 The server creates a shared Prisma client and PostgreSQL adapter in
@@ -95,11 +114,31 @@ npx prisma validate           # Validate schema.prisma
 
 ## 7. Run the PostgreSQL integration tests
 
-Apply the migrations to a disposable database, set
-`SMARTQUEUE_TEST_DATABASE_URL` to that database's connection URL, and run
-`npm test` from `server/`. The integration tests start the API on a local
-ephemeral port and write synthetic accounts and bookings to that database.
-The default test run skips the integration suite when that variable is unset.
+Create a separate, disposable PostgreSQL database for tests. The integration
+suite writes synthetic accounts and bookings to that database. Open a separate
+PowerShell terminal in `server/` and enter the disposable database's URL when
+prompted.
+
+```powershell
+$smartQueueTestUrl = Read-Host "Disposable PostgreSQL connection URL" -AsSecureString
+$env:DATABASE_URL = [System.Net.NetworkCredential]::new("", $smartQueueTestUrl).Password
+$env:SMARTQUEUE_TEST_DATABASE_URL = $env:DATABASE_URL
+npx.cmd prisma migrate status
+```
+
+Check the database name shown by Prisma before applying migrations. A fresh test
+database reports pending migrations. Run the following commands after confirming the target.
+
+```powershell
+npx.cmd prisma migrate deploy
+npx.cmd prisma generate
+npm.cmd test
+```
+
+The integration suite starts Express on a temporary local port. Close the test
+terminal when finished so the database settings stay scoped to that session.
+The default test run skips the PostgreSQL suite when `SMARTQUEUE_TEST_DATABASE_URL`
+is unset.
 
 ## Important implementation notes
 
@@ -127,18 +166,3 @@ The default test run skips the integration suite when that variable is unset.
   accounts can be linked later.
 - The `WaitlistEntry` table supports storing requests in MVP. Automatic matching and
   notifications can be implemented later.
-
-## Suggested package scripts
-
-Add these scripts to `server/package.json`:
-
-```json
-{
-  "scripts": {
-    "db:generate": "prisma generate",
-    "db:migrate": "prisma migrate dev",
-    "db:deploy": "prisma migrate deploy",
-    "db:studio": "prisma studio"
-  }
-}
-```

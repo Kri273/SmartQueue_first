@@ -12,6 +12,8 @@ dist
 dist-ssr
 *.local
 client/test-results
+client/test-results-production
+client/.playwright-preview
 client/playwright-report
 client/blob-report
 
@@ -32,3 +34,6 @@ client/blob-report
 # Local database backups
 *.backup
 *.dump
+
+# Local documentation
+/docs/TEHNILINE_ULLEVAADE.md

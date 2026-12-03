@@ -1,5 +1,6 @@
 const iconPaths = {
   add: <path d="M12 5v14m-7-7h14" />,
+  chevronDown: <path d="m6 9 6 6 6-6" />,
   clock: (
     <>
       <circle cx="12" cy="12" r="9" />
@@ -13,6 +14,7 @@ const iconPaths = {
     </>
   ),
   edit: <path d="m15 5 4 4M4 20l4-.8L19 8a2.1 2.1 0 0 0-3-3L5 16l-1 4Z" />,
+  externalLink: <path d="M13 5h6v6m0-6-8 8m7 0v5a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" />,
   more: (
     <>
       <circle cx="12" cy="5" r="1" />
@@ -26,6 +28,12 @@ const iconPaths = {
     <>
       <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2Z" />
       <path d="M17 21v-8H7v8M7 3v5h8" />
+    </>
+  ),
+  sidebar: (
+    <>
+      <rect x="3" y="5" width="18" height="14" rx="2" />
+      <path d="M9 5v14" />
     </>
   ),
   trash: (

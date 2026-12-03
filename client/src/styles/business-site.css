@@ -559,28 +559,31 @@
 .business-booking-steps {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
+  column-gap: 12px;
   margin: 0 0 30px;
   padding: 0;
   list-style: none;
 }
 
 .business-booking-steps li {
-  position: relative;
   display: flex;
+  min-width: 0;
   align-items: center;
   gap: 10px;
-  color: #9aa5b4;
+  color: var(--business-muted);
   font-size: 12px;
 }
 
 .business-booking-steps li::after {
-  position: absolute;
-  top: 16px;
-  right: 12px;
-  left: 44px;
   height: 1px;
+  flex: 1 1 0;
   background: var(--business-border);
   content: "";
+}
+
+.business-booking-steps li strong {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .business-booking-steps li:last-child::after {
@@ -608,6 +611,20 @@
   border-color: var(--business-accent);
   color: var(--business-on-accent);
   background: var(--business-accent);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .business-page-enter,
+  .business-booking-heading,
+  .business-booking-panel > section,
+  .business-booking-summary,
+  .business-booking-success {
+    animation: smartqueue-enter 220ms ease-out;
+  }
+
+  .business-booking-steps li > span {
+    transition: background-color 180ms ease, border-color 180ms ease, color 180ms ease;
+  }
 }
 
 .business-booking-layout {

@@ -32,11 +32,13 @@ export async function publicRequest(path, { method = "GET", body, signal } = {})
     throw new Error("INVALID_SERVER_RESPONSE");
   }
   if (!response.ok) {
-    throw new Error(
+    const error = new Error(
       typeof data.message === "string" && data.message.trim()
         ? data.message
         : "REQUEST_FAILED",
     );
+    error.status = response.status;
+    throw error;
   }
   return data;
 }

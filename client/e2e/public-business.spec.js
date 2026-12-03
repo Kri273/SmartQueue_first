@@ -62,14 +62,16 @@ test("public business pages show services, about details, and a free map embed",
     "/business/demo-shop/book",
   );
 
-  await page.goto("/business/demo-shop/about");
-  await expect(page.getByRole("heading", { name: "Meist" })).toBeVisible();
-  await expect(page.getByTitle("Demo Studio — Asukoht")).toHaveAttribute(
+  await page.getByRole("navigation").getByRole("link", { name: "About" }).click();
+  await expect(page.getByRole("heading", { name: "About" })).toBeVisible();
+  await expect(page.locator("html")).toHaveAttribute("lang", "en");
+  await expect(page).toHaveTitle("About · Demo Studio");
+  await expect(page.getByTitle("Demo Studio — Location")).toHaveAttribute(
     "src",
     /google\.com\/maps\?q=/,
   );
-  await expect(page.getByRole("heading", { name: "Galerii" })).toBeVisible();
-  await expect(page.getByText("Galeriisse pole veel pilte lisatud.")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Gallery" })).toBeVisible();
+  await expect(page.getByText("The business hasn’t added gallery photos yet.")).toBeVisible();
   await expect(page.locator(".business-person-card img").first()).toHaveAttribute(
     "src",
     employee.profileImageUrl,
@@ -94,6 +96,40 @@ test("public branding keeps light buttons readable and preserves configured phot
   await page.getByRole("navigation").getByRole("link", { name: "Meist" }).click();
   await expect(page.locator(".business-gallery-grid img")).toHaveAttribute("src", photo);
   await expect(page.locator(".business-person-card .business-portrait-initials")).toHaveText("MK");
+});
+
+test("public booking returns to the available times when the selected slot is taken", async ({ page }) => {
+  await mockPublicBusiness(page);
+  let bookingAttempts = 0;
+  await page.route("**/api/public/businesses/demo-shop/availability**", async (route) => {
+    const date = new URL(route.request().url()).searchParams.get("date");
+    const start = bookingAttempts === 0 ? "10:00" : "11:00";
+    await route.fulfill({ json: { slots: [{ startAt: `${date}T${start}:00.000Z` }] } });
+  });
+  await page.route("**/api/public/businesses/demo-shop/bookings", async (route) => {
+    bookingAttempts += 1;
+    await route.fulfill({ status: 409, json: { message: "This time is no longer available." } });
+  });
+
+  await page.goto("/business/demo-shop/book?service=service-one");
+  await page.getByRole("button", { name: /Mari Kas/ }).click();
+  await page.getByRole("button", { name: "Jätka" }).click();
+  const timeButtons = page.getByRole("button", { name: /^\d{2}:\d{2}$/ });
+  await expect(timeButtons).toHaveCount(1);
+  const oldTime = await timeButtons.first().innerText();
+  await timeButtons.click();
+  await page.getByRole("button", { name: "Jätka" }).click();
+  await page.getByLabel("Sinu nimi").fill("Test Customer");
+  await page.getByLabel("E-posti aadress").fill("test@example.com");
+  await page.getByRole("button", { name: "Kinnita broneering" }).click();
+
+  await expect(page.getByRole("alert")).toHaveText("See aeg ei ole enam saadaval. Vali uus aeg.");
+  await expect(timeButtons).toHaveCount(1);
+  await expect(timeButtons).not.toHaveText(oldTime);
+  await timeButtons.click();
+  await page.getByRole("button", { name: "Jätka" }).click();
+  await expect(page.getByLabel("Sinu nimi")).toHaveValue("Test Customer");
+  await expect(page.getByLabel("E-posti aadress")).toHaveValue("test@example.com");
 });
 
 test("public booking selects a service, employee, available time, and confirms", async ({
@@ -131,6 +167,14 @@ test("public booking selects a service, employee, available time, and confirms",
 
   await page.goto("/business/demo-shop/book?service=service-one");
   await expect(page.getByRole("heading", { name: "Vali spetsialist" })).toBeVisible();
+  const steps = page.locator(".business-booking-steps");
+  await expect(steps.locator('[aria-current="step"]')).toContainText("Vali spetsialist");
+  const firstStep = steps.locator("li").first();
+  expect(await firstStep.evaluate((step) => getComputedStyle(step, "::after").position)).toBe("static");
+  const stepContent = page.locator(".business-booking-panel > section");
+  await expect(stepContent).toHaveCSS("animation-name", "smartqueue-enter");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect(stepContent).toHaveCSS("animation-name", "none");
   await expect(page.locator(".business-employee-option img").first()).toHaveAttribute(
     "src",
     employee.profileImageUrl,

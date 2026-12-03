@@ -33,3 +33,48 @@ a {
 #root {
   min-height: 100vh;
 }
+
+@keyframes smartqueue-enter {
+  from {
+    opacity: 0.25;
+    translate: 0 6px;
+  }
+
+  to {
+    opacity: 1;
+    translate: 0 0;
+  }
+}
+
+@property --reveal-radius {
+  syntax: "<length-percentage>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+.radial-reveal {
+  isolation: isolate;
+}
+
+.radial-reveal::before {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--reveal-fill, inherit);
+  clip-path: circle(var(--reveal-radius, 0px) at var(--reveal-origin-x, 50%) var(--reveal-origin-y, 50%));
+  content: "";
+  pointer-events: none;
+}
+
+@media (hover: hover) {
+  .radial-reveal:hover:not(:disabled)::before {
+    --reveal-radius: var(--reveal-full-radius, 100%);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .radial-reveal::before {
+    transition: --reveal-radius 380ms cubic-bezier(0.2, 0.65, 0.3, 1);
+  }
+}
