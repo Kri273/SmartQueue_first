@@ -12,9 +12,9 @@ includes the PostgreSQL rule that prevents overlapping active bookings.
 
 ## 1. Install the server dependencies
 
-```bash
-cd server
-npm ci
+```powershell
+Set-Location .\server
+npm.cmd ci
 ```
 
 ## 2. Configure the database
@@ -36,17 +36,17 @@ node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
 
 Make sure the PostgreSQL server and the `smartqueue` database already exist.
 
-## 3. Create the tables from the Prisma schema
+## 3. Apply the committed migrations
 
-From the `server/` directory:
+From the `server/` directory, use the `prisma7` CLI declared in the server's dependencies. For a database that already contains bookings, review the overlap checks in the next section before applying migrations.
 
-```bash
-npx prisma validate
-npx prisma migrate deploy
-npx prisma generate
+```powershell
+npx.cmd prisma7 validate
+npx.cmd prisma7 migrate deploy
+npx.cmd prisma7 generate
 ```
 
-This creates the tables and generates the Prisma Client.
+`migrate deploy` applies the pending migrations. `generate` prepares Prisma Client for the API.
 
 ## 4. Check an existing database before deploying the overlap rule
 
@@ -104,12 +104,13 @@ const bookings = await prisma.booking.findMany({
 
 ## 6. Useful Prisma commands
 
-```bash
-npx prisma studio             # Open visual database browser
-npx prisma migrate dev        # Create/apply development migrations
-npx prisma migrate deploy     # Apply committed migrations in production
-npx prisma generate           # Regenerate Prisma Client
-npx prisma validate           # Validate schema.prisma
+```powershell
+npx.cmd prisma7 studio          # Open the visual database browser
+npx.cmd prisma7 migrate dev     # Create and apply migrations during development
+npx.cmd prisma7 migrate status  # Check which migrations have been applied
+npx.cmd prisma7 migrate deploy  # Apply committed migrations
+npx.cmd prisma7 generate        # Regenerate Prisma Client
+npx.cmd prisma7 validate        # Validate schema.prisma
 ```
 
 ## 7. Run the PostgreSQL integration tests
@@ -123,15 +124,15 @@ prompted.
 $smartQueueTestUrl = Read-Host "Disposable PostgreSQL connection URL" -AsSecureString
 $env:DATABASE_URL = [System.Net.NetworkCredential]::new("", $smartQueueTestUrl).Password
 $env:SMARTQUEUE_TEST_DATABASE_URL = $env:DATABASE_URL
-npx.cmd prisma migrate status
+npx.cmd prisma7 migrate status
 ```
 
 Check the database name shown by Prisma before applying migrations. A fresh test
 database reports pending migrations. Run the following commands after confirming the target.
 
 ```powershell
-npx.cmd prisma migrate deploy
-npx.cmd prisma generate
+npx.cmd prisma7 migrate deploy
+npx.cmd prisma7 generate
 npm.cmd test
 ```
 
@@ -152,9 +153,8 @@ is unset.
 - The exclusion constraint blocks overlapping `PENDING` and `CONFIRMED` bookings for
   the same employee, including simultaneous booking attempts. Catch PostgreSQL
   exclusion-constraint violations in the API and return HTTP 409 Conflict.
-- A `PENDING` booking blocks the time until its status changes. If you use temporary
-  booking holds, implement a scheduled cleanup that changes expired pending bookings
-  to `CANCELLED` using the `expiresAt` field.
+- The API creates bookings as `CONFIRMED`. Both `PENDING` and `CONFIRMED` block
+  the time until the booking changes to a different status.
 - Validate in the backend that the selected customer, employee, and service all belong
   to the booking's business, and that the employee is assigned to that service through
   `EmployeeService`. Foreign keys alone do not enforce all of these cross-table rules.
@@ -164,5 +164,5 @@ is unset.
 - `dayOfWeek` uses JavaScript's `Date.getDay()` convention: Sunday is 0, Monday is 1.
 - The `Customer.userId` field is nullable so guest bookings work in MVP and customer
   accounts can be linked later.
-- The `WaitlistEntry` table supports storing requests in MVP. Automatic matching and
-  notifications can be implemented later.
+- The schema includes `WaitlistEntry` for future use. The current dashboard and
+  customer booking flow have no waitlist controls.

@@ -1,12 +1,14 @@
 # SmartQueue
 
-SmartQueue is an appointment and availability management MVP for service businesses. It includes a bilingual Estonian/English dashboard where team members can review bookings, create appointments, manage booking statuses, add employees and services, and set weekly working hours.
+SmartQueue is an appointment booking app for service businesses. Customers book through a public business page, and the team manages appointments in a separate dashboard. The sign-in, registration, dashboard, and public pages support Estonian and English.
 
-Employees can have multiple working intervals per weekday; gaps represent lunch and other breaks. Booking suggestions use 15-minute start increments and exclude occupied appointments, employee time off, and times outside the configured intervals.
+| Page | What you can do |
+| --- | --- |
+| `/register` and `/login` | Register a business and its owner account, or sign in to an existing account. |
+| `/dashboard` | View the calendar by day or week, filter bookings, create appointments, and manage booking statuses. Owners and administrators can edit employees, services, working hours, and public page settings. |
+| `/business/<slug>` | View the business profile and open its `/services`, `/about`, and `/book` pages. Guests can book without an account. |
 
-Each business also has a public customer page at `/business/<business-slug>` with services, company details, a free Google Maps embed, and a guest booking flow. Customers choose a service and employee before seeing that employee's available dates and times. New public bookings are revalidated against the business schedule and appear in the dashboard.
-
-Owners and administrators can customize the public page from **Customer page** in the dashboard. Image fields accept HTTPS image URLs, and the business description, contact details, gallery, and brand colors are saved in PostgreSQL.
+Employees can have multiple working intervals on the same day. The booking service calculates available starts at 15-minute intervals in the business time zone and checks that the full appointment fits around breaks, time off, and active bookings. The dashboard displays appointments in the device time zone. The server checks availability again before saving and returns HTTP `409` if the time is taken. A guest booking keeps the existing contact details when the email already belongs to a customer at that business.
 
 ## Technology
 
@@ -16,23 +18,19 @@ Owners and administrators can customize the public page from **Customer page** i
 
 ## Run locally on Windows
 
-Start PostgreSQL and set up `server/.env` using the [database setup guide](./server/DATABASE_SETUP.md).
-If your database already contains bookings, review the overlap check in that guide before deploying migrations.
+Use Node.js 22.13 or later in the 22.x series, or Node.js 24.x, with npm. Start PostgreSQL, create a local database, and configure `DATABASE_URL` and `JWT_SECRET` in `server/.env`. The API listens on port `5101` by default. See the [database setup guide](./server/DATABASE_SETUP.md) for the environment variables and the checks to run before migrating a database with existing bookings.
 
 Open PowerShell in the project root and start the API.
 
 ```powershell
 Set-Location .\server
 npm.cmd ci
-npx.cmd prisma migrate status
-npx.cmd prisma migrate deploy
-npx.cmd prisma generate
+npx.cmd prisma7 migrate deploy
+npx.cmd prisma7 generate
 npm.cmd run dev
 ```
 
-`migrate status` reports pending migrations before the first deployment. After deployment,
-visit [the database health endpoint](http://localhost:5101/api/health/database).
-It should show `{"database":"connected"}`.
+Once the API is running, open the [database health endpoint](http://localhost:5101/api/health/database). The expected response is `{"database":"connected"}`.
 
 Open a second PowerShell terminal in the project root and start the client.
 
@@ -42,35 +40,37 @@ npm.cmd ci
 npm.cmd run dev
 ```
 
-Open the URL Vite prints, usually [localhost:5173](http://localhost:5173/). Leave both terminals
-running. The client calls `http://localhost:5101/api` by default. If you change the API port,
-set `VITE_API_BASE_URL` in `client/.env` to match and restart Vite.
+Leave both terminals running. Open the URL Vite prints, typically [localhost:5173](http://localhost:5173/). If the API uses a different address, set `VITE_API_BASE_URL` in `client/.env` to the corresponding URL ending in `/api`, then restart Vite.
 
 ### Try a booking
 
 1. Open `/register` to create a test business, or sign in at `/login` with an existing account.
-2. In the dashboard's **Availability** section, add an employee and working hours for a future day. Add a service and assign it to that employee.
-3. Open **Customer page** in the dashboard and follow the preview link. Use **Book a time** to choose the service, employee and a time during those hours.
-4. Submit a test booking, return to **Bookings** in the dashboard, and check the week that contains the appointment.
+2. In **Availability**, add an active employee, set their working hours for the weekday you want to test, and assign an active service to them. Make the working interval long enough for the service.
+3. Open **Customer page** and select **Open page preview**. Choose **Book a time** and select the service, employee, date, and an available time.
+4. Submit the booking with a test customer's details. Check the confirmation, then return to **Bookings** in the dashboard and open the week that contains the appointment.
 
-## Client checks
+## Tests and build
 
-Run these commands from `client/` in PowerShell.
+Run the client commands from `client/` in PowerShell. Install Chromium once before running the browser tests.
 
 ```powershell
+npx.cmd playwright install chromium
 npm.cmd run lint
 npm.cmd run build
 npm.cmd run test:e2e
 npm.cmd run test:e2e:production
 ```
 
-Install the browser once with `npx.cmd playwright install chromium`. The two
-Playwright commands run the same [browser scenarios](./client/e2e/) with mocked API
-responses. The first uses Vite's development server on port `4173`. The second
-builds the client into `client/.playwright-preview` and serves it locally on port
-`4174`. Its files and test results are ignored by Git.
+The regular build writes to `client/dist`. Both [Playwright suites](./client/e2e/) mock the API. The development suite uses port `4173`. The production suite builds into `client/.playwright-preview` and serves that build on port `4174`.
 
-Run `npm.cmd test` from `server/` for the availability and configuration tests.
-To exercise the API with real PostgreSQL, follow the [disposable database test steps](./server/DATABASE_SETUP.md#7-run-the-postgresql-integration-tests).
+Run `npm.cmd test` from `server/` for the availability and configuration tests. The PostgreSQL integration suite runs when `SMARTQUEUE_TEST_DATABASE_URL` is set. Use a separate database as described in the [integration test setup](./server/DATABASE_SETUP.md#7-run-the-postgresql-integration-tests).
 
-The public API is available without authentication at `GET /api/public/businesses/:slug`, `GET /api/public/businesses/:slug/availability`, and `POST /api/public/businesses/:slug/bookings`. Public bookings use the same availability validation as dashboard bookings.
+## Public booking API
+
+| Endpoint | Purpose |
+| --- | --- |
+| `GET /api/public/businesses/:slug` | Get the public business profile, active services, and employees. |
+| `GET /api/public/businesses/:slug/availability` | List times for `serviceId`, `employeeId`, and a `date` in `YYYY-MM-DD` format. |
+| `POST /api/public/businesses/:slug/bookings` | Create a guest booking for the selected service, employee, and start time. |
+
+These routes are open to guests. Dashboard requests use a bearer token, and the server checks business membership before returning or changing workspace data.
