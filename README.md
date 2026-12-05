@@ -71,6 +71,7 @@ Run `npm.cmd test` from `server/` for the availability and configuration tests. 
 | --- | --- |
 | `GET /api/public/businesses/:slug` | Get the public business profile, active services, and employees. |
 | `GET /api/public/businesses/:slug/availability` | List times for `serviceId`, `employeeId`, and a `date` in `YYYY-MM-DD` format. |
+| `GET /api/public/businesses/:slug/availability/next` | Find the next bookable date for the same service and employee, searching up to 60 days after the selected date. |
 | `POST /api/public/businesses/:slug/bookings` | Create a guest booking for the selected service, employee, and start time. |
 
 These routes are open to guests. Dashboard requests use a bearer token, and the server checks business membership before returning or changing workspace data.

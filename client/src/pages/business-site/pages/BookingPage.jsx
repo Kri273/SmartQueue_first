@@ -3,17 +3,21 @@ import {
   addDays,
   addWeeks,
   format,
+  parseISO,
   startOfWeek,
 } from "date-fns";
 import { enUS, et } from "date-fns/locale";
 import { DayPicker } from "react-day-picker";
 import "react-day-picker/style.css";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { EmployeePortrait } from "../components/EmployeePortrait.jsx";
+import { NextAvailableDateButton } from "../components/NextAvailableDateButton.jsx";
+import { useBookingStep } from "../hooks/useBookingStep.js";
+import { useMediaQuery } from "../../../hooks/useMediaQuery.js";
 import { publicRequest } from "../../../services/publicApi.js";
-import { getBusinessToday } from "../../../utils/bookingDates.js";
+import { getBusinessToday, getDateKey } from "../../../utils/bookingDates.js";
 import { formatPrice } from "../utils/formatPrice.js";
 
 function getTimeLabel(value, timezone, language) {
@@ -41,28 +45,29 @@ export function BookingPage({
   t,
 }) {
   const queryServiceId = new URLSearchParams(window.location.search).get("service");
+  const initialServiceId = services.some((item) => item.id === queryServiceId) ? queryServiceId : "";
   const businessToday = useMemo(
     () => getBusinessToday(business.timezone),
     [business.timezone],
   );
-  const [selectedServiceId, setSelectedServiceId] = useState(() =>
-    services.some((item) => item.id === queryServiceId) ? queryServiceId : "",
-  );
+  const [selectedServiceId, setSelectedServiceId] = useState(initialServiceId);
   const [selectedEmployeeId, setSelectedEmployeeId] = useState("");
   const [selectedDate, setSelectedDate] = useState(() =>
     getBusinessToday(business.timezone),
   );
   const [selectedSlot, setSelectedSlot] = useState(null);
   const [calendarView, setCalendarView] = useState("week");
-  const [step, setStep] = useState(() =>
-    services.some((item) => item.id === queryServiceId) ? 1 : 0,
-  );
+  const { step: historyStep, advanceTo, goBackTo } = useBookingStep(initialServiceId ? 1 : 0);
   const [slots, setSlots] = useState([]);
   const [availabilityLoading, setAvailabilityLoading] = useState(false);
   const [availabilityError, setAvailabilityError] = useState("");
   const [bookingError, setBookingError] = useState("");
   const [booking, setBooking] = useState(null);
   const [saving, setSaving] = useState(false);
+  const compactLayout = useMediaQuery("(max-width: 800px)");
+  const [reviewOpen, setReviewOpen] = useState(false);
+  const stepHeading = useRef(null);
+  const dateHeading = useRef(null);
   const locale = language === "et" ? et : enUS;
   const service = services.find((item) => item.id === selectedServiceId);
   const employee = employees.find((item) => item.id === selectedEmployeeId);
@@ -73,12 +78,18 @@ export function BookingPage({
         ),
       )
     : [];
+  const employeeCanBook = availableEmployees.some((item) => item.id === selectedEmployeeId);
+  const lastReadyStep = !service ? 0 : !employeeCanBook ? 1 : !selectedSlot ? 2 : 3;
+  const step = booking ? 4 : Math.min(historyStep, lastReadyStep);
+  const previousStep = useRef(step);
   const stepTitles = [
     t.chooseService,
     t.chooseEmployee,
     t.chooseDateTime,
     t.yourDetails,
   ];
+  const shortStepTitles = [t.service, t.employee, t.dateAndTime, t.yourDetails];
+  const price = service && formatPrice(service.price, business.currency, language);
   const bookingSchema = useMemo(
     () =>
       z.object({
@@ -92,6 +103,14 @@ export function BookingPage({
     resolver: zodResolver(bookingSchema),
     defaultValues: { customerName: "", customerEmail: "", customerPhone: "" },
   });
+
+  useEffect(() => {
+    if (step === previousStep.current) return;
+    previousStep.current = step;
+    const heading = stepHeading.current;
+    heading?.focus({ preventScroll: true });
+    heading?.scrollIntoView({ block: "nearest" });
+  }, [step]);
 
   useEffect(() => {
     if (step !== 2 || !service || !employee) return undefined;
@@ -111,7 +130,9 @@ export function BookingPage({
           { signal: controller.signal },
         );
         if (!controller.signal.aborted) {
-          setSlots(Array.isArray(result.slots) ? result.slots : []);
+          const availableSlots = Array.isArray(result.slots) ? result.slots : [];
+          setSlots(availableSlots);
+          setSelectedSlot((current) => availableSlots.find((slot) => slot.startAt === current?.startAt) ?? null);
         }
       } catch (error) {
         if (!controller.signal.aborted && error.name !== "AbortError") {
@@ -160,13 +181,12 @@ export function BookingPage({
         },
       );
       setBooking(result.booking);
-      setStep(4);
     } catch (error) {
       if (error.status === 409) {
         setBookingError(t.bookingConflict);
         setSelectedSlot(null);
         setSlots([]);
-        setStep(2);
+        goBackTo(2);
       } else {
         setBookingError(t.bookingFailed);
       }
@@ -176,40 +196,47 @@ export function BookingPage({
   });
 
   function chooseService(serviceId) {
-    setSelectedServiceId(serviceId);
-    setSelectedEmployeeId("");
-    setSelectedSlot(null);
-    setStep(1);
+    if (serviceId !== selectedServiceId) {
+      setSelectedServiceId(serviceId);
+      setSelectedEmployeeId("");
+      setSelectedSlot(null);
+      setSlots([]);
+    }
+    advanceTo(1);
   }
 
   function chooseDate(date) {
+    if (date.getTime() === selectedDate.getTime()) return;
     setSelectedDate(date);
     setSelectedSlot(null);
+    setSlots([]);
+    setAvailabilityLoading(true);
     setAvailabilityError("");
   }
 
   function continueToNextStep() {
     setBookingError("");
-    setStep((current) => Math.min(current + 1, 3));
+    advanceTo(step + 1);
   }
 
   function goBack() {
     setBookingError("");
-    setStep((current) => Math.max(current - 1, 0));
+    goBackTo(step - 1);
   }
 
   if (step === 4 && booking) {
+    const bookedDate = parseISO(getDateKey(booking.startAt, business.timezone));
     return (
       <section className="business-booking-wrap">
         <div className="business-booking-success">
           <span className="business-success-check" aria-hidden="true">✓</span>
           <span className="business-eyebrow">{business.name}</span>
-          <h1>{t.bookingConfirmed}</h1>
+          <h1 ref={stepHeading} tabIndex={-1}>{t.bookingConfirmed}</h1>
           <p>{t.bookingConfirmation}</p>
           <div className="business-confirmation-summary">
             <p><span>{t.service}</span><strong>{booking.serviceName}</strong></p>
             <p><span>{t.employee}</span><strong>{booking.employee?.name || employee?.name}</strong></p>
-            <p><span>{t.date}</span><strong>{getDateLabel(selectedDate, language)}</strong></p>
+            <p><span>{t.date}</span><strong>{getDateLabel(bookedDate, language)}</strong></p>
             <p><span>{t.time}</span><strong>{getTimeLabel(booking.startAt, business.timezone, language)}</strong></p>
           </div>
           <a className="business-button" href={`/business/${encodeURIComponent(slug)}`}>
@@ -238,12 +265,15 @@ export function BookingPage({
           </li>
         ))}
       </ol>
+      <p className="business-booking-current-step" aria-current="step">
+        {t.stepProgress(step + 1, stepTitles.length)} · {shortStepTitles[step]}
+      </p>
 
       <div className="business-booking-layout">
         <div className="business-booking-panel">
           {step === 0 && (
             <section>
-              <h2>{t.chooseService}</h2>
+              <h2 ref={stepHeading} tabIndex={-1}>{t.chooseService}</h2>
               <div className="business-booking-options">
                 {services.map((item) => (
                   <button
@@ -266,7 +296,7 @@ export function BookingPage({
 
           {step === 1 && (
             <section>
-              <h2>{t.chooseEmployee}</h2>
+              <h2 ref={stepHeading} tabIndex={-1}>{t.chooseEmployee}</h2>
               <div className="business-employee-options">
                 {availableEmployees.map((item) => (
                   <button
@@ -276,9 +306,12 @@ export function BookingPage({
                         : "business-employee-option"
                     }
                     key={item.id}
+                    aria-pressed={selectedEmployeeId === item.id}
                     onClick={() => {
+                      if (selectedEmployeeId === item.id) return;
                       setSelectedEmployeeId(item.id);
                       setSelectedSlot(null);
+                      setSlots([]);
                       setAvailabilityError("");
                     }}
                     type="button"
@@ -297,11 +330,12 @@ export function BookingPage({
           {step === 2 && (
             <section>
               <div className="business-booking-date-heading">
-                <h2>{t.chooseDateTime}</h2>
+                <h2 ref={stepHeading} tabIndex={-1}>{t.chooseDateTime}</h2>
                 <div className="business-calendar-toggle" role="group" aria-label={t.chooseDate}>
                   <button
                     type="button"
                     className={calendarView === "week" ? "is-selected" : ""}
+                    aria-pressed={calendarView === "week"}
                     onClick={() => setCalendarView("week")}
                   >
                     {t.weekly}
@@ -309,6 +343,7 @@ export function BookingPage({
                   <button
                     type="button"
                     className={calendarView === "month" ? "is-selected" : ""}
+                    aria-pressed={calendarView === "month"}
                     onClick={() => setCalendarView("month")}
                   >
                     {t.monthly}
@@ -330,6 +365,7 @@ export function BookingPage({
                     {weekDays.map((date) => (
                       <button
                         className={format(date, "yyyy-MM-dd") === format(selectedDate, "yyyy-MM-dd") ? "is-selected" : ""}
+                        aria-pressed={date.getTime() === selectedDate.getTime()}
                         disabled={date < businessToday}
                         key={date.toISOString()}
                         onClick={() => chooseDate(date)}
@@ -361,16 +397,19 @@ export function BookingPage({
                   />
                 </div>
               )}
-              <h3 className="business-selected-date">{getDateLabel(selectedDate, language)}</h3>
-              {availabilityLoading && <p className="business-loading">{t.loading}</p>}
+              <h3 ref={dateHeading} tabIndex={-1} className="business-selected-date" aria-live="polite">
+                {getDateLabel(selectedDate, language)}
+              </h3>
+              {availabilityLoading && <p className="business-loading" role="status">{t.loading}</p>}
               {availabilityError && <p className="business-form-error" role="alert">{availabilityError}</p>}
               {!availabilityLoading && !availabilityError && (
                 slots.length ? (
-                  <div className="business-time-slots" aria-label={t.chooseTime}>
+                  <div className="business-time-slots" role="group" aria-label={t.chooseTime}>
                     {slots.map((slot) => (
                       <button
                         className={selectedSlot?.startAt === slot.startAt ? "is-selected" : ""}
                         key={slot.startAt}
+                        aria-pressed={selectedSlot?.startAt === slot.startAt}
                         onClick={() => setSelectedSlot(slot)}
                         type="button"
                       >
@@ -379,7 +418,21 @@ export function BookingPage({
                     ))}
                   </div>
                 ) : (
-                  <p className="business-empty-state">{t.noAvailableTimes}</p>
+                  <>
+                    <p className="business-empty-state" role="status">{t.noAvailableTimes}</p>
+                    <NextAvailableDateButton
+                      key={format(selectedDate, "yyyy-MM-dd")}
+                      slug={slug}
+                      employeeId={selectedEmployeeId}
+                      serviceId={selectedServiceId}
+                      date={format(selectedDate, "yyyy-MM-dd")}
+                      onSelectDate={(date) => {
+                        chooseDate(date);
+                        dateHeading.current?.focus();
+                      }}
+                      t={t}
+                    />
+                  </>
                 )
               )}
             </section>
@@ -387,7 +440,7 @@ export function BookingPage({
 
           {step === 3 && (
             <section>
-              <h2>{t.yourDetails}</h2>
+              <h2 ref={stepHeading} tabIndex={-1}>{t.yourDetails}</h2>
               <form className="business-customer-form" onSubmit={submitBooking} noValidate>
                 <label>
                   <span>{t.fullName}</span>
@@ -408,9 +461,14 @@ export function BookingPage({
                   <input autoComplete="tel" type="tel" {...bookingForm.register("customerPhone")} />
                 </label>
                 {bookingError && <p className="business-form-error" role="alert">{bookingError}</p>}
-                <button className="business-button" disabled={saving || !selectedSlot} type="submit">
-                  {saving ? t.loading : t.confirmBooking}
-                </button>
+                <div className="business-booking-navigation">
+                  <button className="business-back-button" disabled={saving} onClick={goBack} type="button">
+                    {t.changeTime}
+                  </button>
+                  <button className="business-button" disabled={saving || !selectedSlot} type="submit">
+                    {saving ? t.loading : t.confirmBooking}
+                  </button>
+                </div>
               </form>
             </section>
           )}
@@ -439,20 +497,28 @@ export function BookingPage({
           {bookingError && step !== 3 && <p className="business-form-error" role="alert">{bookingError}</p>}
         </div>
 
-        <aside className="business-booking-summary">
-          <span className="business-eyebrow">{t.appointmentSummary}</span>
-          <h2>{t.book}</h2>
-          {service && <p><span>{t.service}</span><strong>{service.name}</strong></p>}
-          {employee && <p><span>{t.employee}</span><strong>{employee.name}</strong></p>}
-          {selectedDate && <p><span>{t.date}</span><strong>{getDateLabel(selectedDate, language)}</strong></p>}
-          {selectedSlot && <p><span>{t.time}</span><strong>{getTimeLabel(selectedSlot.startAt, business.timezone, language)}</strong></p>}
-          {service && (
-            <div className="business-summary-price">
-              <span>{t.service}</span>
-              <strong>{formatPrice(service.price, business.currency, language)}</strong>
+        {service && (
+          <details
+            className="business-booking-summary"
+            open={!compactLayout || reviewOpen}
+            onToggle={(event) => {
+              if (compactLayout) setReviewOpen(event.currentTarget.open);
+            }}
+          >
+            <summary>{t.reviewBooking} · {price}</summary>
+            <div className="business-booking-summary-content">
+              <h2>{t.appointmentSummary}</h2>
+              <p><span>{t.service}</span><strong>{service.name}</strong></p>
+              {employee && <p><span>{t.employee}</span><strong>{employee.name}</strong></p>}
+              {step >= 2 && <p><span>{t.date}</span><strong>{getDateLabel(selectedDate, language)}</strong></p>}
+              {selectedSlot && <p><span>{t.time}</span><strong>{getTimeLabel(selectedSlot.startAt, business.timezone, language)}</strong></p>}
+              <div className="business-summary-price">
+                <span>{t.total}</span>
+                <strong>{price}</strong>
+              </div>
             </div>
-          )}
-        </aside>
+          </details>
+        )}
       </div>
     </section>
   );

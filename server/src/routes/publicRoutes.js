@@ -8,6 +8,10 @@ router.get(
   "/businesses/:slug/availability",
   publicBusinessController.getAvailability,
 );
+router.get(
+  "/businesses/:slug/availability/next",
+  publicBusinessController.getNextAvailableDate,
+);
 router.post(
   "/businesses/:slug/bookings",
   publicBusinessController.createBooking,

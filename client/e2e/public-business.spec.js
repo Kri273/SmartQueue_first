@@ -48,7 +48,9 @@ test("public business pages show services, about details, and a free map embed",
   await mockPublicBusiness(page);
   await page.goto("/business/demo-shop");
 
-  await expect(page.getByRole("heading", { name: "Leia sobiv broneeringuaeg" })).toBeVisible();
+  const heading = page.getByRole("heading", { name: "Leia sobiv broneeringuaeg" });
+  await expect(heading).toBeVisible();
+  await expect(heading).toHaveCSS("font-family", /^"?Inter"?,/);
   await expect(page.locator(".business-hero-image")).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "Populaarsed teenused" })).toBeVisible();
   await expect(page.locator(".business-team-avatars img").first()).toHaveAttribute(
@@ -130,6 +132,76 @@ test("public booking returns to the available times when the selected slot is ta
   await page.getByRole("button", { name: "Jätka" }).click();
   await expect(page.getByLabel("Sinu nimi")).toHaveValue("Test Customer");
   await expect(page.getByLabel("E-posti aadress")).toHaveValue("test@example.com");
+});
+
+test("the mobile wizard prioritizes the current step, finds the next date and keeps the draft on Back", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 780 });
+  await page.addInitScript(() => localStorage.setItem("smartQueuePublicLanguage", "en"));
+  await page.clock.setFixedTime(new Date("2026-12-30T08:00:00Z"));
+  await mockPublicBusiness(page);
+  await page.route(/\/availability\?/, async (route) => {
+    const date = new URL(route.request().url()).searchParams.get("date");
+    const slots = date === "2027-01-04" ? ["10:00", "11:00"].map((time) => ({
+      startAt: `${date}T${time}:00.000Z`,
+    })) : [];
+    await route.fulfill({ json: { slots } });
+  });
+  await page.route(/\/availability\/next\?/, async (route) => {
+    const query = new URL(route.request().url()).searchParams;
+    expect(query.get("employeeId")).toBe(employee.id);
+    expect(query.get("serviceId")).toBe(service.id);
+    expect(query.get("date")).toBe("2026-12-30");
+    await route.fulfill({ json: { date: "2027-01-04" } });
+  });
+
+  await page.goto("/business/demo-shop/services");
+  await page.getByRole("main").getByRole("link", { name: "Book a time" }).click();
+  const specialist = page.getByRole("button", { name: /Mari Kas/ });
+  const nextStep = page.getByRole("button", { name: "Continue", exact: true });
+  await specialist.click();
+  await nextStep.click();
+
+  const dateStep = page.getByRole("heading", { name: "Choose a date and time" });
+  await expect(dateStep).toBeFocused();
+  await expect(page.getByText("Step 3 of 4 · Date and time")).toBeVisible();
+  const summary = page.locator(".business-booking-summary");
+  const review = page.getByText("Review booking · €35.00", { exact: true });
+  await expect(summary).toHaveJSProperty("open", false);
+  expect((await dateStep.boundingBox()).y).toBeLessThan((await review.boundingBox()).y);
+  await review.click();
+  await expect(summary).toHaveJSProperty("open", true);
+  await expect(summary.getByText("Consultation")).toBeVisible();
+  await review.click();
+
+  await page.goBack();
+  await expect(specialist).toHaveAttribute("aria-pressed", "true");
+  await page.goForward();
+  await expect(dateStep).toBeFocused();
+  await expect(page.getByRole("status")).toHaveText("No available times were found for this day.");
+
+  await page.getByRole("button", { name: "Next available date" }).click();
+  await expect(page.getByRole("heading", { name: "Monday 4 January" })).toBeVisible();
+  await page.getByRole("button", { name: "12:00", exact: true }).click();
+  await nextStep.click();
+  const name = page.getByLabel("Your name");
+  const email = page.getByLabel("Email address");
+  const phone = page.getByLabel("Phone (optional)");
+  await name.fill("Test Customer");
+  await email.fill("test@example.com");
+  await phone.fill("555-0101");
+  await page.getByRole("button", { name: "Change time" }).click();
+  await expect(dateStep).toBeFocused();
+  await page.getByRole("button", { name: "13:00", exact: true }).click();
+  await nextStep.click();
+  await expect(name).toHaveValue("Test Customer");
+  await expect(email).toHaveValue("test@example.com");
+  await expect(phone).toHaveValue("555-0101");
+  await page.goBack();
+  await expect(dateStep).toBeFocused();
+  await page.goForward();
+  await expect(name).toHaveValue("Test Customer");
+  expect(await page.evaluate(() => JSON.stringify(history.state))).not.toContain("test@example.com");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
 });
 
 test("public booking selects a service, employee, available time, and confirms", async ({

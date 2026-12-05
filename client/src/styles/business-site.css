@@ -565,6 +565,10 @@
   list-style: none;
 }
 
+.business-booking-current-step {
+  display: none;
+}
+
 .business-booking-steps li {
   display: flex;
   min-width: 0;
@@ -649,6 +653,11 @@
   margin: 0 0 20px;
   color: var(--business-primary-text);
   font-size: 21px;
+}
+
+.business-booking-panel [tabindex="-1"],
+.business-booking-success h1 {
+  scroll-margin-top: 7.5rem;
 }
 
 .business-booking-options {
@@ -815,7 +824,7 @@
 }
 
 .business-week-days button.is-selected span {
-  color: rgb(255 255 255 / 85%);
+  color: inherit;
 }
 
 .business-week-days button:disabled {
@@ -921,6 +930,17 @@
   top: 100px;
   background: #f8f9fc;
   box-shadow: none;
+}
+
+.business-booking-summary > summary {
+  display: none;
+}
+
+.business-next-date {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  margin-top: 12px;
 }
 
 .business-booking-summary h2 {
@@ -1090,11 +1110,48 @@
 
   .business-booking-layout {
     grid-template-columns: 1fr;
+    gap: 14px;
   }
 
   .business-booking-summary {
     position: static;
-    order: -1;
+    padding: 0;
+  }
+
+  .business-booking-summary > summary {
+    display: list-item;
+    min-height: 44px;
+    padding: 12px 16px;
+    color: var(--business-primary-text);
+    cursor: pointer;
+    font-size: 14px;
+    font-weight: 700;
+  }
+
+  .business-booking-summary > summary:focus-visible {
+    outline: 2px solid var(--business-accent-text);
+    outline-offset: -2px;
+  }
+
+  .business-booking-summary-content {
+    padding: 0 16px 8px;
+  }
+
+  .business-booking-summary-content h2,
+  .business-booking-steps {
+    display: none;
+  }
+
+  .business-booking-heading h1 {
+    margin-bottom: 12px;
+  }
+
+  .business-booking-current-step {
+    display: block;
+    margin: 0 0 16px;
+    color: var(--business-muted);
+    font-size: 13px;
+    font-weight: 650;
   }
 }
 
@@ -1179,22 +1236,8 @@
     padding-top: 34px;
   }
 
-  .business-booking-panel,
-  .business-booking-summary {
+  .business-booking-panel {
     padding: 19px;
-  }
-
-  .business-booking-steps {
-    gap: 6px;
-  }
-
-  .business-booking-steps li {
-    justify-content: center;
-  }
-
-  .business-booking-steps li::after,
-  .business-booking-steps li strong {
-    display: none;
   }
 
   .business-week-days {

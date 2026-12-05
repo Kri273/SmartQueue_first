@@ -370,4 +370,20 @@ test("booking and auth API against PostgreSQL", { skip: !databaseUrl }, async (t
     const invalid = await request(`/dashboard/availability/dates?${query}`, { token });
     assert.equal(invalid.status, 400);
   });
+
+  await t.test("public booking finds the next bookable date after a full day", async () => {
+    const query = new URLSearchParams({ employeeId: employee.id, serviceId: service.id, date: bookingDate });
+    const path = `/public/businesses/${business.slug}/availability/next`;
+    const nextWeek = new Date(`${bookingDate}T00:00:00Z`);
+    nextWeek.setUTCDate(nextWeek.getUTCDate() + 7);
+    assert.deepEqual(await request(`${path}?${query}`), {
+      status: 200,
+      body: { date: nextWeek.toISOString().slice(0, 10) },
+    });
+
+    query.set("employeeId", randomUUID());
+    assert.deepEqual(await request(`${path}?${query}`), { status: 200, body: { date: null } });
+    query.set("date", "2026-02-30");
+    assert.equal((await request(`${path}?${query}`)).status, 400);
+  });
 });

@@ -9,6 +9,7 @@ const {
 } = require("../utils/availability");
 
 const allowedStatuses = new Set([...activeBookingStatuses, "CANCELLED", "COMPLETED", "NO_SHOW"]);
+const nextAvailableDateSearchDays = 60;
 const dashboardDetails = {
   customer: { select: { id: true, name: true, email: true, phone: true } },
   employee: { select: { id: true, name: true } },
@@ -94,21 +95,10 @@ async function listAvailability(business, { employeeId, serviceId, date }) {
   return getSlots({ employee, service, date, timezone: business.timezone, dayBounds });
 }
 
-async function listAvailableDates(business, { employeeId, serviceId, month }) {
-  if (typeof month !== "string" || !/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) {
-    throw new BookingError(400, "Choose a valid business month.");
-  }
-
+async function findAvailableDates(business, { employeeId, serviceId, startDate, endDate, now, firstOnly = false }) {
   const { timezone } = business;
-  const now = new Date();
-  const today = getLocalDateValue(now, timezone);
-  const firstDate = `${month}-01`;
-  const firstDay = readDayBounds(firstDate, timezone);
-  if (month < today.slice(0, 7)) return [];
-
-  const [year, monthNumber] = month.split("-").map(Number);
-  const lastDate = new Date(Date.UTC(year, monthNumber, 0)).toISOString().slice(0, 10);
-  const lastDay = readDayBounds(lastDate, timezone);
+  const firstDay = readDayBounds(startDate, timezone);
+  const lastDay = readDayBounds(endDate, timezone);
   const [employee, service] = await findBookingResources(business.id, employeeId, serviceId);
   if (!employee || !service || !isAssigned(employee, service)) return [];
 
@@ -117,9 +107,10 @@ async function listAvailableDates(business, { employeeId, serviceId, month }) {
     end: lastDay.end,
   });
   const dates = [];
+  const end = new Date(`${endDate}T00:00:00Z`);
   for (
-    const day = new Date(`${today > firstDate ? today : firstDate}T00:00:00Z`);
-    day.getUTCMonth() === monthNumber - 1;
+    const day = new Date(`${startDate}T00:00:00Z`);
+    day <= end;
     day.setUTCDate(day.getUTCDate() + 1)
   ) {
     const dateValue = day.toISOString().slice(0, 10);
@@ -132,9 +123,56 @@ async function listAvailableDates(business, { employeeId, serviceId, month }) {
       now,
       stopAtFirst: true,
     });
-    if (slots.length) dates.push(dateValue);
+    if (slots.length) {
+      dates.push(dateValue);
+      if (firstOnly) break;
+    }
   }
   return dates;
+}
+
+async function listAvailableDates(business, { employeeId, serviceId, month }) {
+  if (typeof month !== "string" || !/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) {
+    throw new BookingError(400, "Choose a valid business month.");
+  }
+
+  const now = new Date();
+  const today = getLocalDateValue(now, business.timezone);
+  const firstDate = `${month}-01`;
+  readDayBounds(firstDate, business.timezone);
+  if (month < today.slice(0, 7)) return [];
+
+  const lastDay = new Date(`${firstDate}T00:00:00Z`);
+  lastDay.setUTCMonth(lastDay.getUTCMonth() + 1, 0);
+  return findAvailableDates(business, {
+    employeeId,
+    serviceId,
+    startDate: today > firstDate ? today : firstDate,
+    endDate: lastDay.toISOString().slice(0, 10),
+    now,
+  });
+}
+
+function addCalendarDays(date, days) {
+  const day = new Date(`${date}T00:00:00Z`);
+  day.setUTCDate(day.getUTCDate() + days);
+  return day.toISOString().slice(0, 10);
+}
+
+async function findNextAvailableDate(business, { employeeId, serviceId, date }) {
+  readDayBounds(date, business.timezone);
+  const now = new Date();
+  const today = getLocalDateValue(now, business.timezone);
+  const startDate = date < today ? today : addCalendarDays(date, 1);
+  const [nextDate] = await findAvailableDates(business, {
+    employeeId,
+    serviceId,
+    startDate,
+    endDate: addCalendarDays(startDate, nextAvailableDateSearchDays - 1),
+    now,
+    firstOnly: true,
+  });
+  return nextDate ?? null;
 }
 
 function trimText(value) {
@@ -265,4 +303,4 @@ async function updateBookingStatus(businessId, bookingId, status) {
   }
 }
 
-module.exports = { BookingError, createBooking, listAvailability, listAvailableDates, updateBookingStatus };
+module.exports = { BookingError, createBooking, findNextAvailableDate, listAvailability, listAvailableDates, updateBookingStatus };

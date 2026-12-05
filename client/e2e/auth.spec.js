@@ -1,5 +1,36 @@
 import { expect, test } from "@playwright/test";
 
+test("the auth forms have one heading and the brand headline stays still", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.goto("/login");
+
+  const headline = page.locator(".auth-brand-title");
+  await expect(headline).toHaveText("Broneeringud ja tööajad ühes kohas");
+  await expect(headline).toHaveCSS("font-family", /^"Space Grotesk",/);
+  await expect(headline).toHaveCSS("font-weight", "700");
+  await expect(headline).toHaveCSS("animation-name", "none");
+
+  const fontLoaded = await headline.evaluate(async (element) => {
+    const { fontSize } = getComputedStyle(element);
+    const faces = await document.fonts.load(`700 ${fontSize} "Space Grotesk"`, element.textContent);
+    return faces.some((face) => face.status === "loaded");
+  });
+  expect(fontLoaded).toBe(true);
+
+  await page.getByRole("button", { name: "Keel: English" }).click();
+  const formHeading = page.getByRole("heading", { level: 1 });
+  await expect(formHeading).toHaveText("Sign in to manage your business bookings");
+  await expect(page.locator(".auth-intro p")).toHaveCount(0);
+
+  await page.getByRole("link", { name: "Create account" }).click();
+  await expect(formHeading).toHaveText("Create your business account");
+  await expect(page.locator(".auth-intro p")).toHaveCount(0);
+  await expect(headline).toHaveText("Bookings and working hours in one place");
+  await expect(headline).toHaveCSS("font-family", /^"Space Grotesk",/);
+  await expect(headline).toHaveCSS("animation-name", "none");
+});
+
 test("mobile authentication keeps the form above the fold and remembers the language", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.route("**/api/auth/login", (route) =>
@@ -7,7 +38,14 @@ test("mobile authentication keeps the form above the fold and remembers the lang
   );
   await page.goto("/login");
 
-  await expect(page.getByRole("heading", { name: "Logi tööruumi sisse" })).toBeVisible();
+  const heading = page.getByRole("heading", { name: "Logi sisse, et hallata oma ettevõtte broneeringuid" });
+  await expect(heading).toBeVisible();
+  await expect(heading).toHaveCSS("font-family", /^"?Inter"?,/);
+  const interFaces = await page.evaluate(async () => {
+    const faces = await document.fonts.load('400 16px "Inter"', "õäöüšž");
+    return faces.filter((face) => face.status === "loaded").length;
+  });
+  expect(interFaces).toBe(2);
   const header = await page.locator(".auth-brand-panel").boundingBox();
   expect(header.height).toBeLessThan(80);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
@@ -40,5 +78,5 @@ test("mobile authentication keeps the form above the fold and remembers the lang
   await expect(page.getByLabel("E-posti aadress")).toHaveAttribute("placeholder", "nimi@example.com");
   await expect(page.getByRole("alert")).toHaveText("Ettevõtte nimi on kohustuslik.");
   await page.getByRole("link", { name: "Logi sisse" }).click();
-  await expect(page.getByRole("heading", { name: "Logi tööruumi sisse" })).toBeVisible();
+  await expect(heading).toBeVisible();
 });

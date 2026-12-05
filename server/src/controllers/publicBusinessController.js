@@ -105,6 +105,19 @@ async function getAvailability(req, res) {
   }
 }
 
+async function getNextAvailableDate(req, res) {
+  try {
+    const query = readAvailabilityQuery(req.query);
+    const business = await findBookingBusiness(req.params.slug);
+    if (!business) return res.status(404).json(businessNotFound);
+
+    const date = await bookingService.findNextAvailableDate(business, query);
+    return res.json({ date });
+  } catch (error) {
+    return sendBookingError(res, error, "Find next public booking date error:", "Could not find the next available date.");
+  }
+}
+
 async function createBooking(req, res) {
   try {
     const business = await findBookingBusiness(req.params.slug);
@@ -121,4 +134,5 @@ module.exports = {
   createBooking,
   getAvailability,
   getBusinessPage,
+  getNextAvailableDate,
 };

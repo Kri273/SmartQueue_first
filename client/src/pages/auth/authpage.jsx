@@ -88,7 +88,7 @@ function AuthPage({ mode }) {
           href="/login"
         >
           <img src={logoSvgcal} alt="" />
-          SmartQueue
+          <span className="smartqueue-wordmark">SmartQueue</span>
         </a>
 
         <div className="auth-brand-copy">
@@ -134,7 +134,6 @@ function AuthPage({ mode }) {
 
           <div className="auth-intro">
             <h1 id="auth-title">{title}</h1>
-            <p>{isRegister ? t.registerDescription : t.loginDescription}</p>
           </div>
 
           <form

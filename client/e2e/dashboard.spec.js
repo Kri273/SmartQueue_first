@@ -690,8 +690,10 @@ test("calendar uses the device time zone and keeps its compact date picker usabl
   expect(mobileDatePickerOverflow).toBe(false);
   expect(await internalOverflow()).toBe(false);
 
-  await page.getByRole("button", { name: "Päevavaade" }).click();
   await expect(page.getByRole("button", { name: "Nädalavaade" })).toBeVisible();
+  await page.getByRole("button", { name: "Nädalavaade" }).click();
+  await expect(page.getByRole("button", { name: "Päevavaade" })).toBeVisible();
+  await page.getByRole("button", { name: "Päevavaade" }).click();
   expect(await internalOverflow()).toBe(false);
   const eveningHour = scheduler.getByText("18:00", { exact: true }).first();
   await eveningHour.scrollIntoViewIfNeeded();
@@ -699,33 +701,49 @@ test("calendar uses the device time zone and keeps its compact date picker usabl
   expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
 });
 
-test("the dashboard sidebar starts expanded and can be reopened on desktop and mobile", async ({
+test("the desktop sidebar can collapse while mobile navigation stays available", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1280, height: 820 });
+  await page.emulateMedia({ reducedMotion: "no-preference" });
   await openDashboard(page);
   const sidebar = page.locator("#dashboard-sidebar");
   const main = page.locator(".dashboard-main");
   const toggle = page.locator(".dashboard-sidebar-toggle");
+  await sidebar.evaluate((element) => {
+    const properties = new Set();
+    element.addEventListener("transitionrun", (event) => {
+      if (event.target !== element) return;
+      properties.add(event.propertyName);
+      element.dataset.testTransitions = Array.from(properties).join(" ");
+    });
+  });
   await expect(sidebar).toBeVisible();
   await expect(toggle).toHaveAttribute("aria-expanded", "true");
   const mainWithSidebar = await main.boundingBox();
 
   await page.getByRole("button", { name: "Peida külgriba" }).click();
-  await expect(sidebar).toBeHidden();
+  await expect(sidebar).toHaveJSProperty("inert", true);
   await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await expect(sidebar).toHaveAttribute("data-test-transitions", /margin-(left|inline-start)/);
+  await expect(sidebar).toBeHidden();
   expect((await main.boundingBox()).width).toBeGreaterThan(mainWithSidebar.width);
 
+  await page.setViewportSize({ width: 320, height: 760 });
+  await expect(toggle).toHaveCount(0);
+  await expect(sidebar).toHaveJSProperty("inert", false);
+  await expect(sidebar.getByRole("button", { name: "Kalender", exact: true })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+
+  await page.setViewportSize({ width: 1280, height: 820 });
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await expect(sidebar).toBeHidden();
   await page.getByRole("button", { name: "Kuva külgriba" }).press("Space");
   await expect(sidebar).toBeVisible();
   await expect(toggle).toBeFocused();
 
-  await page.setViewportSize({ width: 320, height: 760 });
-  await page.getByRole("button", { name: "Peida külgriba" }).click();
-  await expect(sidebar).toBeHidden();
-  await page.getByRole("button", { name: "Kuva külgriba" }).click();
-  await expect(sidebar.getByRole("button", { name: "Kalender", exact: true })).toBeVisible();
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect(sidebar).toHaveCSS("transition-duration", "0s");
 });
 
 test("the sidebar logo returns to Calendar without selecting the branding", async ({ page }) => {
@@ -734,6 +752,26 @@ test("the sidebar logo returns to Calendar without selecting the branding", asyn
   const logo = page.getByRole("button", { name: /^SmartQueue.*Kalender$/ });
   const brandName = logo.getByText("SmartQueue", { exact: true });
   const currentPage = page.locator('.dashboard-breadcrumb [aria-current="page"]');
+  await expect(page.locator(".smartqueue-scheduler")).toHaveCSS("font-family", /^"?Inter"?,/);
+  await expect(brandName).toHaveCSS("font-weight", "700");
+
+  const fontLoaded = await brandName.evaluate(async (element) => {
+    const { fontSize } = getComputedStyle(element);
+    const faces = await document.fonts.load(`700 ${fontSize} "Space Grotesk"`, element.textContent);
+    return faces.some((face) => face.status === "loaded");
+  });
+  expect(fontLoaded).toBe(true);
+
+  for (const width of [1280, 900, 320]) {
+    await page.setViewportSize({ width, height: 820 });
+    const textFits = await brandName.evaluate((element) => {
+      const text = document.createRange();
+      text.selectNodeContents(element);
+      return text.getBoundingClientRect().right <= element.closest("button").getBoundingClientRect().right;
+    });
+    expect(textFits).toBe(true);
+  }
+  await page.setViewportSize({ width: 1280, height: 820 });
 
   await navigation.getByRole("button", { name: "Kliendileht" }).click();
   await expect(currentPage).toHaveText("Kliendileht");
@@ -761,8 +799,10 @@ test("mobile navigation keeps every destination and account control accessible a
 }) => {
   await page.setViewportSize({ width: 320, height: 720 });
   await openDashboard(page);
+  const sidebar = page.locator("#dashboard-sidebar");
   const navigation = page.locator(".dashboard-navigation");
   const buttons = navigation.getByRole("button");
+  await expect(page.locator(".dashboard-sidebar-toggle")).toHaveCount(0);
   await expect(buttons).toHaveCount(4);
   const bounds = await buttons.evaluateAll((items) =>
     items.map((item) => {
@@ -798,6 +838,12 @@ test("mobile navigation keeps every destination and account control accessible a
   await expect(activeDestination).toHaveText("Calendar");
   await expect(navigation.getByRole("button", { name: "Customer page" })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+
+  await page.evaluate(() => window.scrollTo(0, 480));
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(300);
+  await expect.poll(async () => Math.round((await sidebar.boundingBox()).y)).toBe(0);
+  await navigation.getByRole("button", { name: "Bookings", exact: true }).click();
+  await expect(activeDestination).toHaveText("Bookings");
 });
 
 test("the small calendar and booking calendar follow each other's selected dates", async ({ page }) => {

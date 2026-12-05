@@ -7,6 +7,7 @@ import { z } from "zod";
 import calendarIcon from "../../assets/calendar-icon.svg";
 import bookingsIcon from "../../assets/bookings-icon.svg";
 import logoSvgcal from "../../assets/SQcal.svg";
+import { useMediaQuery } from "../../hooks/useMediaQuery.js";
 import { translations, translateError } from "../../i18n/translations.js";
 import { usePreferredLanguage, workspaceLanguageKey } from "../../i18n/usePreferredLanguage.js";
 import { dashboardRequest } from "../../services/authApi.js";
@@ -272,9 +273,11 @@ function CalendarDashboard() {
   const localTimezone =
     Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
   const [selectedDate, setSelectedDate] = useState(() => new Date());
-  const [calendarView, setCalendarView] = useState("week");
+  const [calendarViewOverride, setCalendarView] = useState(null);
   const [page, setPage] = useState("calendar");
   const [sidebarOpen, setSidebarOpen] = useState(true);
+  const mobileNavigation = useMediaQuery("(max-width: 850px)");
+  const calendarView = calendarViewOverride ?? (mobileNavigation ? "day" : "week");
   const pageTitle = t[page === "public-page" ? "publicPage" : page];
   const sidebarToggleLabel = sidebarOpen ? t.hideSidebar : t.showSidebar;
   const {
@@ -967,48 +970,52 @@ function CalendarDashboard() {
 
   return (
     <div className="dashboard-shell flex min-h-screen" data-theme={theme}>
-      <aside id="dashboard-sidebar" className="dashboard-sidebar" hidden={!sidebarOpen}>
-        <button type="button" className="dashboard-identity" onClick={() => setView("calendar")}>
-          <img className="dashboard-brand-logo" src={logoSvgcal} alt="" draggable={false} />
-          <span className="dashboard-identity-text">
-            <span className="dashboard-brand">SmartQueue</span>
-            <span className="dashboard-workspace-name">
-              {business?.name ?? t.workspaceCalendar}
+      <aside id="dashboard-sidebar" className="dashboard-sidebar" inert={!mobileNavigation && !sidebarOpen}>
+        <div className="dashboard-sidebar-content">
+          <button type="button" className="dashboard-identity" onClick={() => setView("calendar")}>
+            <img className="dashboard-brand-logo" src={logoSvgcal} alt="" draggable={false} />
+            <span className="dashboard-identity-text">
+              <span className="dashboard-brand smartqueue-wordmark">SmartQueue</span>
+              <span className="dashboard-workspace-name">
+                {business?.name ?? t.workspaceCalendar}
+              </span>
             </span>
-          </span>
-          <span className="sr-only"> · {t.calendar}</span>
-        </button>
-        <div className="dashboard-nav-label">{t.management}</div>
-        <nav className="dashboard-navigation" aria-label={t.management}>
-          {dashboardNavigation.map(({ page: destination, label, icon }) => (
-            <button
-              key={destination}
-              type="button"
-              className="dashboard-nav-item"
-              onClick={() => setView(destination)}
-              aria-current={page === destination ? "page" : undefined}
-            >
-              {icon}
-              <span>{t[label]}</span>
-            </button>
-          ))}
-        </nav>
+            <span className="sr-only"> · {t.calendar}</span>
+          </button>
+          <div className="dashboard-nav-label">{t.management}</div>
+          <nav className="dashboard-navigation" aria-label={t.management}>
+            {dashboardNavigation.map(({ page: destination, label, icon }) => (
+              <button
+                key={destination}
+                type="button"
+                className="dashboard-nav-item"
+                onClick={() => setView(destination)}
+                aria-current={page === destination ? "page" : undefined}
+              >
+                {icon}
+                <span>{t[label]}</span>
+              </button>
+            ))}
+          </nav>
+        </div>
       </aside>
 
       <main className="dashboard-main">
         <header className="dashboard-topbar">
           <div className="dashboard-topbar-leading">
-            <button
-              type="button"
-              className="dashboard-sidebar-toggle"
-              aria-controls="dashboard-sidebar"
-              aria-expanded={sidebarOpen}
-              aria-label={sidebarToggleLabel}
-              title={sidebarToggleLabel}
-              onClick={() => setSidebarOpen((open) => !open)}
-            >
-              <DashboardIcon name="sidebar" />
-            </button>
+            {!mobileNavigation && (
+              <button
+                type="button"
+                className="dashboard-sidebar-toggle"
+                aria-controls="dashboard-sidebar"
+                aria-expanded={sidebarOpen}
+                aria-label={sidebarToggleLabel}
+                title={sidebarToggleLabel}
+                onClick={() => setSidebarOpen((open) => !open)}
+              >
+                <DashboardIcon name="sidebar" />
+              </button>
+            )}
             <div className="dashboard-breadcrumb">
               <span>{t.workspaceCalendar}</span>
               <span className="dashboard-breadcrumb-separator" aria-hidden="true">/</span>
