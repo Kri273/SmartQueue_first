@@ -4,13 +4,15 @@ import { ServiceCard } from "../components/ServiceCard.jsx";
 export function HomePage({ business, employees, language, services, slug, t }) {
   const bookingUrl = `/business/${encodeURIComponent(slug)}/book`;
   const coverImage = business.coverImageUrl;
+  const welcome = business.heroWelcome?.trim();
+  const showWelcome = welcome && welcome.toLowerCase() !== business.name.trim().toLowerCase();
 
   return (
     <>
       <section className={coverImage ? "business-hero business-hero--with-cover" : "business-hero"}>
         {coverImage && <img className="business-hero-image" src={coverImage} alt="" />}
         <div className="business-hero-content">
-          {business.heroWelcome && <span className="business-eyebrow">{business.heroWelcome}</span>}
+          {showWelcome && <span className="business-eyebrow">{welcome}</span>}
           <h1>{business.heroTitle || t.heroTitle}</h1>
           <p>{business.description || t.heroDescription}</p>
           <div className="business-hero-actions">
@@ -30,7 +32,21 @@ export function HomePage({ business, employees, language, services, slug, t }) {
             <h2>{t.featuredServices}</h2>
           </div>
           <a className="business-text-link" href={`/business/${encodeURIComponent(slug)}/services`}>
-            {t.allServices} <span aria-hidden="true">→</span>
+            {t.allServices}
+            <svg
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+              focusable="false"
+            >
+              <path d="M4 12h15m-6-6 6 6-6 6" />
+            </svg>
           </a>
         </div>
         {services.length ? (

@@ -10,7 +10,6 @@ export function AboutPage({ business, employees, slug, t }) {
     <section className="business-section business-inner-page">
       <div className="business-about-intro">
         <div>
-          <span className="business-eyebrow">{business.name}</span>
           <h1>{t.aboutUs}</h1>
           <p>{business.description || t.aboutDescription}</p>
         </div>
@@ -21,14 +20,9 @@ export function AboutPage({ business, employees, slug, t }) {
 
       <div className="business-about-grid">
         <section className="business-contact-card">
-          <span className="business-eyebrow">{t.contact}</span>
-          <h2>{business.name}</h2>
-          {business.address && (
-            <p>
-              <span aria-hidden="true">⌖</span>
-              {business.address}
-            </p>
-          )}
+          <div className="business-section-heading">
+            <h2>{t.contact}</h2>
+          </div>
           {business.contactPhone && (
             <p>
               <span aria-hidden="true">☎</span>
@@ -41,12 +35,29 @@ export function AboutPage({ business, employees, slug, t }) {
               <a href={`mailto:${business.contactEmail}`}>{business.contactEmail}</a>
             </p>
           )}
-          {!business.address && !business.contactPhone && !business.contactEmail && (
+          {!business.contactPhone && !business.contactEmail && (
             <p>{t.noContact}</p>
           )}
         </section>
         <section className="business-map-card">
-          <h2>{t.location}</h2>
+          <h2>
+            <svg
+              width="20"
+              height="20"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+              focusable="false"
+            >
+              <path d="M20 10c0 5-8 11-8 11S4 15 4 10a8 8 0 1 1 16 0Z" />
+              <circle cx="12" cy="10" r="2.5" />
+            </svg>
+            <span>{business.address || t.location}</span>
+          </h2>
           {mapUrl ? (
             <iframe
               title={`${business.name} — ${t.location}`}

@@ -7,7 +7,6 @@ export function ServicesPage({ business, language, services, slug, t }) {
     <section className="business-section business-inner-page">
       <div className="business-section-heading">
         <div>
-          <span className="business-eyebrow">{business.name}</span>
           <h1>{t.ourServices}</h1>
           <p>{t.servicesDescription}</p>
         </div>

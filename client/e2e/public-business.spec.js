@@ -45,12 +45,13 @@ async function mockPublicBusiness(page, overrides = {}) {
 test("public business pages show services, about details, and a free map embed", async ({
   page,
 }) => {
-  await mockPublicBusiness(page);
+  await mockPublicBusiness(page, { business: { ...business, heroWelcome: ` ${business.name.toUpperCase()} ` } });
   await page.goto("/business/demo-shop");
 
   const heading = page.getByRole("heading", { name: "Leia sobiv broneeringuaeg" });
   await expect(heading).toBeVisible();
-  await expect(heading).toHaveCSS("font-family", /^"?Inter"?,/);
+  await expect(heading).toHaveCSS("font-family", /^"?Montserrat"?,/);
+  await expect(page.locator(".business-eyebrow")).toHaveCount(0);
   await expect(page.locator(".business-hero-image")).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "Populaarsed teenused" })).toBeVisible();
   await expect(page.locator(".business-team-avatars img").first()).toHaveAttribute(
@@ -64,15 +65,29 @@ test("public business pages show services, about details, and a free map embed",
     "/business/demo-shop/book",
   );
 
+  const allServices = page.getByRole("link", { name: "All services", exact: true });
+  await expect(allServices.locator("svg")).toBeVisible();
+  await allServices.click();
+  await expect(page.getByRole("heading", { name: "Services", exact: true })).toBeVisible();
+  await expect(page.locator(".business-eyebrow")).toHaveCount(0);
+
   await page.getByRole("navigation").getByRole("link", { name: "About" }).click();
   await expect(page.getByRole("heading", { name: "About" })).toBeVisible();
   await expect(page.locator("html")).toHaveAttribute("lang", "en");
   await expect(page).toHaveTitle("About · Demo Studio");
+  await expect(page.locator(".business-eyebrow")).toHaveCount(0);
+  const contact = page.locator(".business-contact-card");
+  const contactHeading = contact.getByRole("heading", { name: "Contact", exact: true });
+  await expect(contactHeading).toBeVisible();
+  await expect(contact.getByText(business.address, { exact: true })).toHaveCount(0);
+  await expect(page.locator(".business-map-card").getByRole("heading", { name: business.address, exact: true })).toBeVisible();
   await expect(page.getByTitle("Demo Studio — Location")).toHaveAttribute(
     "src",
     /google\.com\/maps\?q=/,
   );
-  await expect(page.getByRole("heading", { name: "Gallery" })).toBeVisible();
+  const galleryHeading = page.getByRole("heading", { name: "Gallery", exact: true });
+  await expect(galleryHeading).toBeVisible();
+  await expect(contactHeading).toHaveCSS("font-size", await galleryHeading.evaluate((element) => getComputedStyle(element).fontSize));
   await expect(page.getByText("The business hasn’t added gallery photos yet.")).toBeVisible();
   await expect(page.locator(".business-person-card img").first()).toHaveAttribute(
     "src",
@@ -85,19 +100,82 @@ test("public branding keeps light buttons readable and preserves configured phot
   const photo = employee.profileImageUrl;
   await page.setViewportSize({ width: 390, height: 844 });
   await mockPublicBusiness(page, {
-    business: { ...business, primaryColor: "#ffffff", accentColor: "#f8e98e", coverImageUrl: photo, galleryImageUrls: [photo] },
+    business: { ...business, heroWelcome: "Tere tulemast", primaryColor: "#ffffff", accentColor: "#f8e98e", coverImageUrl: photo, galleryImageUrls: [photo] },
     employees: [{ ...employee, profileImageUrl: null }],
   });
   await page.goto("/business/demo-shop");
   await expect(page.locator(".business-hero-image")).toHaveAttribute("src", photo);
+  await expect(page.locator(".business-eyebrow")).toHaveText("Tere tulemast");
   await expect(page.locator(".business-team-avatars .business-portrait-initials")).toHaveText("MK");
   const bookLink = page.locator(".business-site-header").getByRole("link", { name: "Broneeri aeg" });
   await expect(bookLink).toHaveCSS("color", "rgb(0, 0, 0)");
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
 
+  await page.setViewportSize({ width: 320, height: 844 });
+  await page.evaluate(() => document.fonts.ready);
+  const brand = await page.locator(".business-site-brand").boundingBox();
+  const book = await bookLink.boundingBox();
+  expect(Math.abs((brand.y + brand.height / 2) - (book.y + book.height / 2))).toBeLessThan(2);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+
   await page.getByRole("navigation").getByRole("link", { name: "Meist" }).click();
   await expect(page.locator(".business-gallery-grid img")).toHaveAttribute("src", photo);
   await expect(page.locator(".business-person-card .business-portrait-initials")).toHaveText("MK");
+});
+
+test("changing the booking date keeps the scrolled page steady while times update", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.addInitScript(() => localStorage.setItem("smartQueuePublicLanguage", "en"));
+  await page.clock.setFixedTime(new Date("2026-12-07T08:00:00Z"));
+  await mockPublicBusiness(page);
+  let releaseEmptyDay;
+  const emptyDay = new Promise((resolve) => {
+    releaseEmptyDay = resolve;
+  });
+  await page.route(/\/availability\?/, async (route) => {
+    const date = new URL(route.request().url()).searchParams.get("date");
+    if (date === "2026-12-08") await emptyDay;
+    const slots = date === "2026-12-07"
+      ? Array.from({ length: 20 }, (_, index) => ({
+          startAt: new Date(Date.parse(`${date}T08:00:00Z`) + index * 15 * 60_000).toISOString(),
+        }))
+      : [];
+    await route.fulfill({ json: { slots } });
+  });
+
+  await page.goto("/business/demo-shop/book?service=service-one");
+  await page.getByRole("button", { name: /Mari Kas/ }).click();
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  const timeButtons = page.getByRole("button", { name: /^\d{2}:\d{2}$/ });
+  await expect(timeButtons).toHaveCount(20);
+  await page.evaluate(() => document.fonts.ready);
+  await page.locator(".business-booking-panel > section").evaluate((step) =>
+    Promise.all(step.getAnimations().map((animation) => animation.finished)),
+  );
+  const scrollY = await page.evaluate(() => {
+    window.scrollTo(0, document.documentElement.scrollHeight);
+    return window.scrollY;
+  });
+  expect(scrollY).toBeGreaterThan(0);
+
+  const tuesday = page.getByRole("button", { name: "Tue 8", exact: true });
+  try {
+    await expect(tuesday).toBeInViewport({ ratio: 1 });
+    await tuesday.click();
+    await expect(page.getByRole("status")).toHaveText("Loading…");
+    await expect(timeButtons).toHaveCount(0);
+    expect(await page.evaluate(() => window.scrollY)).toBe(scrollY);
+  } finally {
+    releaseEmptyDay();
+  }
+  await expect(page.getByRole("button", { name: "Next available date" })).toBeVisible();
+  expect(await page.evaluate(() => window.scrollY)).toBe(scrollY);
+
+  await page.getByRole("button", { name: "Mon 7", exact: true }).click();
+  await expect(timeButtons).toHaveCount(20);
+  expect(await page.evaluate(() => window.scrollY)).toBe(scrollY);
+  await timeButtons.last().click();
+  await expect(timeButtons.last()).toHaveAttribute("aria-pressed", "true");
 });
 
 test("public booking returns to the available times when the selected slot is taken", async ({ page }) => {
@@ -239,8 +317,15 @@ test("public booking selects a service, employee, available time, and confirms",
 
   await page.goto("/business/demo-shop/book?service=service-one");
   await expect(page.getByRole("heading", { name: "Vali spetsialist" })).toBeVisible();
+  await expect(page.locator(".business-eyebrow")).toHaveCount(0);
   const steps = page.locator(".business-booking-steps");
   await expect(steps.locator('[aria-current="step"]')).toContainText("Vali spetsialist");
+  const serviceStep = steps.getByRole("button", { name: "Vali teenus" });
+  const dateStep = steps.getByRole("button", { name: "Vali kuupäev ja kellaaeg" });
+  const detailsStep = steps.getByRole("button", { name: "Sinu andmed" });
+  await expect(serviceStep).toBeEnabled();
+  await expect(dateStep).toBeDisabled();
+  await expect(detailsStep).toBeDisabled();
   const firstStep = steps.locator("li").first();
   expect(await firstStep.evaluate((step) => getComputedStyle(step, "::after").position)).toBe("static");
   const stepContent = page.locator(".business-booking-panel > section");
@@ -253,21 +338,31 @@ test("public booking selects a service, employee, available time, and confirms",
   );
   await expect(page.getByText(employee.description)).toBeVisible();
   await page.getByRole("button", { name: /Mari Kas/ }).click();
-  await page.getByRole("button", { name: "Jätka" }).click();
+  await dateStep.click();
 
   await expect(page.getByRole("heading", { name: "Vali kuupäev ja kellaaeg" })).toBeVisible();
-  await page.getByRole("button", { name: "Kuu" }).click();
+  await page.getByRole("button", { name: "Kuu", exact: true }).click();
   await expect(page.locator(".rdp-root")).toBeVisible();
-  await page.getByRole("button", { name: "Nädal" }).click();
+  await page.getByRole("button", { name: "Nädal", exact: true }).click();
   await expect(page.getByRole("button", { name: /\d{2}:\d{2}/ })).toBeVisible();
   await page.getByRole("button", { name: /\d{2}:\d{2}/ }).click();
   await page.getByRole("button", { name: "Jätka" }).click();
 
   await page.getByLabel("Sinu nimi").fill("Test Customer");
   await page.getByLabel("E-posti aadress").fill("test@example.com");
+  await serviceStep.click();
+  await expect(page.getByRole("heading", { name: "Vali teenus" })).toBeFocused();
+  await detailsStep.press("Enter");
+  await expect(page.getByRole("heading", { name: "Sinu andmed" })).toBeFocused();
+  await expect(page.getByLabel("Sinu nimi")).toHaveValue("Test Customer");
+  await page.getByRole("button", { name: "Muuda aega" }).click();
+  await expect(page.getByRole("heading", { name: "Vali kuupäev ja kellaaeg" })).toBeFocused();
+  await detailsStep.click();
+  await expect(page.getByLabel("E-posti aadress")).toHaveValue("test@example.com");
   await page.getByRole("button", { name: "Kinnita broneering" }).click();
 
   await expect(page.getByRole("heading", { name: "Aeg on broneeritud" })).toBeVisible();
+  await expect(page.locator(".business-eyebrow")).toHaveCount(0);
   expect(bookingPayload).toMatchObject({
     customerName: "Test Customer",
     customerEmail: "test@example.com",

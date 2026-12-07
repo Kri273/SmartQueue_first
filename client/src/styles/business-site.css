@@ -270,7 +270,10 @@
 }
 
 .business-text-link {
+  display: inline-flex;
   flex: 0 0 auto;
+  align-items: center;
+  gap: 6px;
   padding-bottom: 5px;
   color: var(--business-accent-text) !important;
   font-size: 14px;
@@ -439,11 +442,20 @@
   background: #fff;
 }
 
-.business-contact-card h2,
 .business-map-card h2 {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
   margin: 10px 0 20px;
   color: var(--business-primary-text);
   font-size: 20px;
+  overflow-wrap: anywhere;
+}
+
+.business-map-card h2 svg {
+  flex: none;
+  margin-block-start: 0.2em;
+  color: var(--business-accent-text);
 }
 
 .business-contact-card p {
@@ -585,6 +597,30 @@
   content: "";
 }
 
+.business-booking-step {
+  display: flex;
+  min-width: 0;
+  min-height: 44px;
+  align-items: center;
+  gap: 10px;
+  padding: 2px 4px;
+  border: 0;
+  border-radius: 8px;
+  color: inherit;
+  background: transparent;
+  font: inherit;
+  text-align: left;
+}
+
+.business-booking-step:not(:disabled) {
+  cursor: pointer;
+}
+
+.business-booking-step:not(:disabled):hover {
+  color: var(--business-primary-text);
+  background: color-mix(in srgb, var(--business-accent) 8%, white);
+}
+
 .business-booking-steps li strong {
   min-width: 0;
   overflow-wrap: anywhere;
@@ -594,7 +630,7 @@
   display: none;
 }
 
-.business-booking-steps li > span {
+.business-booking-step > span {
   display: grid;
   z-index: 1;
   width: 32px;
@@ -611,7 +647,7 @@
   color: var(--business-primary-text);
 }
 
-.business-booking-steps li.is-active > span {
+.business-booking-steps li.is-active .business-booking-step > span {
   border-color: var(--business-accent);
   color: var(--business-on-accent);
   background: var(--business-accent);
@@ -626,7 +662,7 @@
     animation: smartqueue-enter 220ms ease-out;
   }
 
-  .business-booking-steps li > span {
+  .business-booking-step > span {
     transition: background-color 180ms ease, border-color 180ms ease, color 180ms ease;
   }
 }
@@ -852,6 +888,19 @@
   text-transform: capitalize;
 }
 
+/* Keep the page height steady as dates switch between loading, empty and available. */
+.business-availability {
+  block-size: 194px;
+  margin-inline: -5px;
+  padding: 5px;
+  overflow-y: auto;
+  overflow-anchor: none;
+}
+
+.business-availability > :first-child {
+  margin-block-start: 0;
+}
+
 .business-time-slots {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -860,6 +909,7 @@
 
 .business-time-slots button {
   min-height: 40px;
+  scroll-margin-block: 5px;
   border: 1px solid var(--business-border);
   border-radius: 8px;
   color: var(--business-primary-text);
@@ -1072,14 +1122,15 @@
 
 @media (max-width: 800px) {
   .business-site-header {
-    flex-wrap: wrap;
-    gap: 10px 18px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 10px 12px;
     padding: 12px 20px;
   }
 
   .business-site-navigation {
-    order: 3;
-    width: 100%;
+    grid-row: 2;
+    grid-column: 1 / -1;
     justify-content: center;
     gap: 28px;
   }
@@ -1161,7 +1212,6 @@
   }
 
   .business-site-brand {
-    max-width: calc(100% - 145px);
     font-size: 14px;
   }
 
@@ -1213,6 +1263,8 @@
   .business-section-heading,
   .business-about-intro {
     align-items: flex-start;
+    flex-wrap: wrap;
+    gap: 8px 16px;
   }
 
   .business-service-grid,

@@ -28,7 +28,10 @@ export function useBookingStep(initialStep) {
     const history = window.history;
     const entry = history.state?.smartQueueBooking;
     const depth = entry?.session === session ? entry.depth : 0;
-    history.pushState({ ...history.state, smartQueueBooking: { session, step: nextStep, depth: depth + 1 } }, "");
+    history.pushState({
+      ...history.state,
+      smartQueueBooking: { session, step: nextStep, depth: depth + 1, previousStep: step },
+    }, "");
     setStep(nextStep);
   }
 
@@ -37,9 +40,11 @@ export function useBookingStep(initialStep) {
     const history = window.history;
     const entry = history.state?.smartQueueBooking;
     if (entry?.session === session && entry.step <= previousStep) return;
-    if (entry?.session === session && entry.depth > 0) {
+    if (entry?.session === session && entry.previousStep === previousStep) {
       goingBack.current = true;
       history.back();
+    } else if (entry?.session === session && entry.depth > 0) {
+      advanceTo(previousStep);
     } else {
       history.replaceState({ ...history.state, smartQueueBooking: { session, step: previousStep, depth: 0 } }, "");
       setStep(previousStep);

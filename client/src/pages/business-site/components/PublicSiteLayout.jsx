@@ -1,4 +1,4 @@
-import brandLogo from "../../../assets/SQcal.svg";
+import brandLogo from "../../../assets/SQcal.svg?no-inline";
 import { getBusinessBrandStyles } from "../../../utils/businessBrand.js";
 
 export function PublicSiteLayout({

@@ -5,7 +5,7 @@ import { setHoverOrigin } from "../../utils/radialReveal.js";
 import { authTranslations, getAuthErrorMessage } from "./authTranslations.js";
 import "../../styles/auth.css";
 
-import logoSvgcal from "../../assets/SQcal.svg";
+import logoSvgcal from "../../assets/SQcal.svg?no-inline";
 
 function AuthPage({ mode }) {
   const isRegister = mode === "register";

@@ -6,7 +6,7 @@ import { useEffect, useMemo, useState } from "react";
 import { z } from "zod";
 import calendarIcon from "../../assets/calendar-icon.svg";
 import bookingsIcon from "../../assets/bookings-icon.svg";
-import logoSvgcal from "../../assets/SQcal.svg";
+import logoSvgcal from "../../assets/SQcal.svg?no-inline";
 import { useMediaQuery } from "../../hooks/useMediaQuery.js";
 import { translations, translateError } from "../../i18n/translations.js";
 import { usePreferredLanguage, workspaceLanguageKey } from "../../i18n/usePreferredLanguage.js";
@@ -972,7 +972,6 @@ function CalendarDashboard() {
             </span>
             <span className="sr-only"> · {t.calendar}</span>
           </button>
-          <div className="dashboard-nav-label">{t.management}</div>
           <nav className="dashboard-navigation" aria-label={t.management}>
             {dashboardNavigation.map(({ page: destination, label, icon }) => (
               <button

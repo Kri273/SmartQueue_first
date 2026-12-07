@@ -165,7 +165,7 @@ test("calendar shows customers, filters staff, and opens booking contact details
   await page.clock.setFixedTime(new Date("2026-12-03T08:00:00.000Z"));
   await openDashboard(page, workspace);
   const logo = page.locator(".dashboard-brand-logo");
-  await expect(logo).toHaveAttribute("src", /\/SQcal(?:-[\w-]+)?\.svg$/);
+  await expect(logo).toHaveAttribute("src", /\/SQcal(?:-[\w-]+)?\.svg(?:\?no-inline)?$/);
   expect((await logo.boundingBox()).width).toBeGreaterThan(32);
   await expect(page.locator(".dashboard-calendar-toolbar h2")).toHaveText("detsember 2026");
   await expect(page.locator(".dashboard-today")).toHaveCount(0);
@@ -343,6 +343,28 @@ test("booking modal traps keyboard focus and returns it on Escape", async ({ pag
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
   await expect(trigger).toBeFocused();
+});
+
+test("the notification panel keeps its rows readable in dark mode", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript(() => localStorage.setItem("smartQueueTheme", "dark"));
+  await openDashboard(page);
+  const bell = page.getByRole("button", { name: /Teavitused/ });
+  await bell.press("Enter");
+
+  const panel = page.getByRole("dialog", { name: "Uued broneeringud" });
+  const row = panel.getByRole("button", { name: /Alex Client/ });
+  await expect(panel).toBeVisible();
+  await expect(panel).toHaveCSS("background-color", "rgb(28, 42, 61)");
+  await expect(row).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  await expect(row).toHaveCSS("color", "rgb(231, 237, 247)");
+  await expect(panel.locator(".notification-popover-heading > span")).toHaveCSS("color", "rgb(169, 200, 255)");
+  await page.keyboard.press("Tab");
+  await expect(row).toBeFocused();
+  await expect(row).toHaveCSS("outline-color", "rgb(169, 200, 255)");
+  await page.keyboard.press("Escape");
+  await expect(panel).toHaveCount(0);
+  await expect(bell).toBeFocused();
 });
 
 test("the bookings list has readable dark controls and changes week without stale rows", async ({ page }) => {
@@ -803,7 +825,7 @@ test("the sidebar logo returns to Calendar without selecting the branding", asyn
   const logo = page.getByRole("button", { name: /^SmartQueue.*Kalender$/ });
   const brandName = logo.getByText("SmartQueue", { exact: true });
   const currentPage = page.locator('.dashboard-breadcrumb [aria-current="page"]');
-  await expect(page.locator(".smartqueue-scheduler")).toHaveCSS("font-family", /^"?Inter"?,/);
+  await expect(page.locator(".smartqueue-scheduler")).toHaveCSS("font-family", /^"?Montserrat"?,/);
   await expect(brandName).toHaveCSS("font-weight", "700");
 
   const fontLoaded = await brandName.evaluate(async (element) => {

@@ -8,8 +8,8 @@
 }
 
 @font-face {
-  font-family: "Inter";
-  src: url("/fonts/inter/inter-latin-ext.woff2") format("woff2");
+  font-family: "Montserrat";
+  src: url("/fonts/montserrat/montserrat-latin-ext.woff2") format("woff2");
   font-style: normal;
   font-weight: 100 900;
   font-display: swap;
@@ -17,8 +17,8 @@
 }
 
 @font-face {
-  font-family: "Inter";
-  src: url("/fonts/inter/inter-latin.woff2") format("woff2");
+  font-family: "Montserrat";
+  src: url("/fonts/montserrat/montserrat-latin.woff2") format("woff2");
   font-style: normal;
   font-weight: 100 900;
   font-display: swap;

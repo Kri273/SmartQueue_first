@@ -230,7 +230,6 @@ export function BookingPage({
       <section className="business-booking-wrap">
         <div className="business-booking-success">
           <span className="business-success-check" aria-hidden="true">✓</span>
-          <span className="business-eyebrow">{business.name}</span>
           <h1 ref={stepHeading} tabIndex={-1}>{t.bookingConfirmed}</h1>
           <p>{t.bookingConfirmation}</p>
           <div className="business-confirmation-summary">
@@ -250,7 +249,6 @@ export function BookingPage({
   return (
     <section className="business-booking-wrap">
       <div className="business-booking-heading">
-        <span className="business-eyebrow">{business.name}</span>
         <h1>{t.book}</h1>
       </div>
       <ol className="business-booking-steps" aria-label={t.bookingProgress}>
@@ -260,8 +258,23 @@ export function BookingPage({
             aria-current={index === step ? "step" : undefined}
             key={title}
           >
-            <span>{index + 1}</span>
-            <strong>{title}</strong>
+            <button
+              className="business-booking-step"
+              type="button"
+              disabled={
+                saving ||
+                index === step ||
+                index > lastReadyStep ||
+                (index === 3 && (availabilityLoading || Boolean(availabilityError)))
+              }
+              onClick={() => {
+                setBookingError("");
+                advanceTo(index);
+              }}
+            >
+              <span aria-hidden="true">{index + 1}</span>
+              <strong>{title}</strong>
+            </button>
           </li>
         ))}
       </ol>
@@ -400,41 +413,43 @@ export function BookingPage({
               <h3 ref={dateHeading} tabIndex={-1} className="business-selected-date" aria-live="polite">
                 {getDateLabel(selectedDate, language)}
               </h3>
-              {availabilityLoading && <p className="business-loading" role="status">{t.loading}</p>}
-              {availabilityError && <p className="business-form-error" role="alert">{availabilityError}</p>}
-              {!availabilityLoading && !availabilityError && (
-                slots.length ? (
-                  <div className="business-time-slots" role="group" aria-label={t.chooseTime}>
-                    {slots.map((slot) => (
-                      <button
-                        className={selectedSlot?.startAt === slot.startAt ? "is-selected" : ""}
-                        key={slot.startAt}
-                        aria-pressed={selectedSlot?.startAt === slot.startAt}
-                        onClick={() => setSelectedSlot(slot)}
-                        type="button"
-                      >
-                        {getTimeLabel(slot.startAt, business.timezone, language)}
-                      </button>
-                    ))}
-                  </div>
-                ) : (
-                  <>
-                    <p className="business-empty-state" role="status">{t.noAvailableTimes}</p>
-                    <NextAvailableDateButton
-                      key={format(selectedDate, "yyyy-MM-dd")}
-                      slug={slug}
-                      employeeId={selectedEmployeeId}
-                      serviceId={selectedServiceId}
-                      date={format(selectedDate, "yyyy-MM-dd")}
-                      onSelectDate={(date) => {
-                        chooseDate(date);
-                        dateHeading.current?.focus();
-                      }}
-                      t={t}
-                    />
-                  </>
-                )
-              )}
+              <div className="business-availability">
+                {availabilityLoading && <p className="business-loading" role="status">{t.loading}</p>}
+                {availabilityError && <p className="business-form-error" role="alert">{availabilityError}</p>}
+                {!availabilityLoading && !availabilityError && (
+                  slots.length ? (
+                    <div className="business-time-slots" role="group" aria-label={t.chooseTime}>
+                      {slots.map((slot) => (
+                        <button
+                          className={selectedSlot?.startAt === slot.startAt ? "is-selected" : ""}
+                          key={slot.startAt}
+                          aria-pressed={selectedSlot?.startAt === slot.startAt}
+                          onClick={() => setSelectedSlot(slot)}
+                          type="button"
+                        >
+                          {getTimeLabel(slot.startAt, business.timezone, language)}
+                        </button>
+                      ))}
+                    </div>
+                  ) : (
+                    <>
+                      <p className="business-empty-state" role="status">{t.noAvailableTimes}</p>
+                      <NextAvailableDateButton
+                        key={format(selectedDate, "yyyy-MM-dd")}
+                        slug={slug}
+                        employeeId={selectedEmployeeId}
+                        serviceId={selectedServiceId}
+                        date={format(selectedDate, "yyyy-MM-dd")}
+                        onSelectDate={(date) => {
+                          chooseDate(date);
+                          dateHeading.current?.focus({ preventScroll: true });
+                        }}
+                        t={t}
+                      />
+                    </>
+                  )
+                )}
+              </div>
             </section>
           )}
 

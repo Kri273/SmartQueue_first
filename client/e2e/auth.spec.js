@@ -40,12 +40,12 @@ test("mobile authentication keeps the form above the fold and remembers the lang
 
   const heading = page.getByRole("heading", { name: "Logi sisse, et hallata oma ettevõtte broneeringuid" });
   await expect(heading).toBeVisible();
-  await expect(heading).toHaveCSS("font-family", /^"?Inter"?,/);
-  const interFaces = await page.evaluate(async () => {
-    const faces = await document.fonts.load('400 16px "Inter"', "õäöüšž");
+  await expect(heading).toHaveCSS("font-family", /^"?Montserrat"?,/);
+  const montserratFaces = await page.evaluate(async () => {
+    const faces = await document.fonts.load('400 16px "Montserrat"', "õäöüšž");
     return faces.filter((face) => face.status === "loaded").length;
   });
-  expect(interFaces).toBe(2);
+  expect(montserratFaces).toBe(2);
   const header = await page.locator(".auth-brand-panel").boundingBox();
   expect(header.height).toBeLessThan(80);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
