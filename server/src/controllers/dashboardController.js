@@ -9,6 +9,11 @@ const notificationBookingDetails = {
   employee: { select: { id: true, name: true } },
 };
 
+const workspaceBookingDetails = {
+  ...notificationBookingDetails,
+  service: { select: { color: true } },
+};
+
 const allowedServiceColors = new Set([
   "#2663eb",
   "#216b53",
@@ -61,11 +66,25 @@ async function getWorkspace(req, res) {
       });
     }
 
+    const hasTodayRange = req.query.todayFrom !== undefined || req.query.todayTo !== undefined;
+    const todayFrom = parseDate(req.query.todayFrom);
+    const todayTo = parseDate(req.query.todayTo);
+    if (
+      hasTodayRange &&
+      (!todayFrom || !todayTo || todayFrom >= todayTo ||
+        todayTo.getTime() - todayFrom.getTime() > 48 * 60 * 60 * 1000)
+    ) {
+      return res.status(400).json({
+        message: "Choose a valid date range for today's bookings.",
+      });
+    }
+
     const now = new Date();
     const [
       employees,
       services,
       bookings,
+      todaysBookings,
       recentBookings,
       upcomingBookings,
       user,
@@ -90,13 +109,20 @@ async function getWorkspace(req, res) {
           startAt: { lt: to },
           endAt: { gt: from },
         },
-        include: {
-          customer: { select: { id: true, name: true, email: true, phone: true } },
-          employee: { select: { id: true, name: true } },
-          service: { select: { color: true } },
-        },
+        include: workspaceBookingDetails,
         orderBy: { startAt: "asc" },
       }),
+      hasTodayRange
+        ? prisma.booking.findMany({
+            where: {
+              businessId: membership.businessId,
+              startAt: { gte: todayFrom, lt: todayTo },
+              status: { not: "CANCELLED" },
+            },
+            include: workspaceBookingDetails,
+            orderBy: { startAt: "asc" },
+          })
+        : [],
       prisma.booking.findMany({
         where: {
           businessId: membership.businessId,
@@ -146,6 +172,7 @@ async function getWorkspace(req, res) {
       employees,
       services,
       bookings,
+      todaysBookings,
       recentBookings,
       upcomingBookings,
     });

@@ -299,6 +299,48 @@ test("booking and auth API against PostgreSQL", { skip: !databaseUrl }, async (t
     ));
   });
 
+  await t.test("dashboard queries today's bookings independently of the chosen week", async () => {
+    const customer = await prisma.customer.findUniqueOrThrow({
+      where: { businessId_email: { businessId: business.id, email: customerEmail } },
+    });
+    const entries = [
+      ["2020-10-24T20:45:00Z", "COMPLETED"],
+      ["2020-10-24T21:00:00Z", "CONFIRMED"],
+      ["2020-10-25T10:00:00Z", "NO_SHOW"],
+      ["2020-10-25T12:00:00Z", "CANCELLED"],
+      ["2020-10-25T22:00:00Z", "CONFIRMED"],
+    ].map(([timestamp, status]) => ({
+      id: randomUUID(),
+      businessId: business.id,
+      employeeId: employee.id,
+      serviceId: service.id,
+      customerId: customer.id,
+      serviceName: service.name,
+      durationMinutes: 30,
+      price: 40,
+      status,
+      startAt: new Date(timestamp),
+      endAt: new Date(Date.parse(timestamp) + 30 * 60_000),
+    }));
+    await prisma.booking.createMany({ data: entries });
+
+    const query = new URLSearchParams({
+      from: "2020-10-26T00:00:00Z",
+      to: "2020-11-02T00:00:00Z",
+      todayFrom: "2020-10-24T21:00:00Z",
+      todayTo: "2020-10-25T22:00:00Z",
+    });
+    const workspace = await request(`/dashboard?${query}`, { token });
+    assert.equal(workspace.status, 200);
+    assert.deepEqual(workspace.body.bookings, []);
+    assert.deepEqual(workspace.body.todaysBookings.map(({ id }) => id), [entries[1].id, entries[2].id]);
+    assert.equal(workspace.body.todaysBookings[0].customer.id, customer.id);
+
+    query.delete("todayTo");
+    const incompleteRange = await request(`/dashboard?${query}`, { token });
+    assert.equal(incompleteRange.status, 400);
+  });
+
   await t.test("workspace membership scopes booking changes and preserves staff permissions", async () => {
     const otherAccount = await request("/auth/register", {
       method: "POST",

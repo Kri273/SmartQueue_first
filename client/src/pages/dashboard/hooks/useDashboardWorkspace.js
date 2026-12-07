@@ -1,4 +1,4 @@
-import { addDays, startOfWeek } from "date-fns";
+import { addDays, startOfDay, startOfWeek } from "date-fns";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { translateError } from "../../../i18n/translations.js";
 import { dashboardRequest } from "../../../services/authApi.js";
@@ -25,9 +25,12 @@ export function useDashboardWorkspace(selectedDate, language) {
     const timer = window.setTimeout(async () => {
       setLoading(true);
       setLoadError("");
+      const now = new Date();
       const query = new URLSearchParams({
         from: rangeStart.toISOString(),
         to: rangeEnd.toISOString(),
+        todayFrom: startOfDay(now).toISOString(),
+        todayTo: startOfDay(addDays(now, 1)).toISOString(),
       });
 
       try {

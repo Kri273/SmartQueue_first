@@ -94,6 +94,7 @@ function makeWorkspace() {
       },
     ],
     bookings: [booking],
+    todaysBookings: [booking],
     recentBookings: [booking],
     upcomingBookings: [booking],
   };
@@ -233,6 +234,56 @@ test("calendar shows customers, filters staff, and opens booking contact details
   await expect(upcoming.getByText("Alex Client")).toHaveCount(0);
   await page.keyboard.press("Escape");
   await expect(upcoming).toHaveCount(0);
+});
+
+test.describe("today's dashboard summary", () => {
+  test.use({ timezoneId: "Europe/Tallinn" });
+
+  test("keeps the count and agenda on today when the calendar changes weeks", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.clock.setFixedTime(new Date("2026-10-25T08:00:00Z"));
+    const workspace = makeWorkspace();
+    const pending = {
+      ...workspace.bookings[0],
+      startAt: "2026-10-25T10:00:00.000Z",
+      endAt: "2026-10-25T10:30:00.000Z",
+    };
+    const completed = {
+      ...pending,
+      id: "completed-today",
+      status: "COMPLETED",
+      startAt: "2026-10-25T07:00:00.000Z",
+      endAt: "2026-10-25T07:30:00.000Z",
+      customer: { ...pending.customer, name: "Completed Client" },
+    };
+    const today = [completed, pending];
+    const initialRequest = page.waitForRequest("**/api/dashboard?*");
+    await openDashboard(page, { ...workspace, bookings: today, todaysBookings: today });
+
+    const firstQuery = new URL((await initialRequest).url()).searchParams;
+    expect(firstQuery.get("todayFrom")).toBe("2026-10-24T21:00:00.000Z");
+    expect(firstQuery.get("todayTo")).toBe("2026-10-25T22:00:00.000Z");
+    const card = page.locator(".dashboard-stat-card").filter({ hasText: "Tänased broneeringud" });
+    const agenda = page.locator(".dashboard-agenda-panel");
+    await expect(card.locator("strong")).toHaveText("2");
+    await expect(card.locator("small")).toHaveText("1 sel nädalal");
+    await expect(agenda.getByText("Alex Client")).toBeVisible();
+    await expect(agenda.getByText("Completed Client")).toBeVisible();
+
+    await page.route("**/api/dashboard?*", (route) =>
+      route.fulfill({ json: { ...workspace, bookings: [], todaysBookings: today } }),
+    );
+    const nextRequest = page.waitForRequest("**/api/dashboard?*");
+    await page.getByRole("button", { name: "Järgmine nädal", exact: true }).click();
+    const nextQuery = new URL((await nextRequest).url()).searchParams;
+    expect(nextQuery.get("from")).not.toBe(firstQuery.get("from"));
+    expect(nextQuery.get("todayFrom")).toBe(firstQuery.get("todayFrom"));
+    expect(nextQuery.get("todayTo")).toBe(firstQuery.get("todayTo"));
+    await expect(card.locator("small")).toHaveText("0 sel nädalal");
+    await expect(card.locator("strong")).toHaveText("2");
+    await expect(agenda.getByText("Alex Client")).toBeVisible();
+    await expect(agenda.getByText("Completed Client")).toBeVisible();
+  });
 });
 
 test("booking modal offers times and displays a server conflict inside the modal", async ({

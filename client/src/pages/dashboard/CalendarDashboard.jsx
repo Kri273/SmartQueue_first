@@ -643,16 +643,6 @@ function CalendarDashboard() {
       ),
     [bookings, employeeFilter, statusFilter],
   );
-  const todayKey = getDateKey(new Date(), localTimezone);
-  const todaysBookings = useMemo(
-    () =>
-      bookings.filter(
-        (booking) =>
-          booking.status !== "CANCELLED" &&
-          getDateKey(booking.startAt, localTimezone) === todayKey,
-      ),
-    [bookings, localTimezone, todayKey],
-  );
   const upcomingBooking = useMemo(
     () =>
       bookings
@@ -1129,7 +1119,7 @@ function CalendarDashboard() {
               setSelectedBooking={setSelectedBooking}
               setView={setView}
               t={t}
-              todaysBookings={todaysBookings}
+              todaysBookings={workspace.todaysBookings ?? []}
               upcomingBooking={upcomingBooking}
               weeklyOccupancy={weeklyOccupancy}
               theme={theme}
