@@ -285,6 +285,8 @@ test("the mobile wizard prioritizes the current step, finds the next date and ke
 test("public booking selects a service, employee, available time, and confirms", async ({
   page,
 }) => {
+  const customerEmail = "booking-confirmation-long-address@appointments.example.com";
+  await page.clock.setFixedTime(new Date("2026-12-10T08:00:00Z"));
   await mockPublicBusiness(page);
   await page.route("**/api/public/businesses/demo-shop/availability**", async (route) => {
     const url = new URL(route.request().url());
@@ -349,7 +351,7 @@ test("public booking selects a service, employee, available time, and confirms",
   await page.getByRole("button", { name: "Jätka" }).click();
 
   await page.getByLabel("Sinu nimi").fill("Test Customer");
-  await page.getByLabel("E-posti aadress").fill("test@example.com");
+  await page.getByLabel("E-posti aadress").fill(customerEmail);
   await serviceStep.click();
   await expect(page.getByRole("heading", { name: "Vali teenus" })).toBeFocused();
   await detailsStep.press("Enter");
@@ -358,15 +360,28 @@ test("public booking selects a service, employee, available time, and confirms",
   await page.getByRole("button", { name: "Muuda aega" }).click();
   await expect(page.getByRole("heading", { name: "Vali kuupäev ja kellaaeg" })).toBeFocused();
   await detailsStep.click();
-  await expect(page.getByLabel("E-posti aadress")).toHaveValue("test@example.com");
+  await expect(page.getByLabel("E-posti aadress")).toHaveValue(customerEmail);
   await page.getByRole("button", { name: "Kinnita broneering" }).click();
 
-  await expect(page.getByRole("heading", { name: "Aeg on broneeritud" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Test Customer, sinu aeg on broneeritud!" })).toBeVisible();
   await expect(page.locator(".business-eyebrow")).toHaveCount(0);
   expect(bookingPayload).toMatchObject({
     customerName: "Test Customer",
-    customerEmail: "test@example.com",
+    customerEmail,
     employeeId: employee.id,
     serviceId: service.id,
   });
+
+  await page.getByRole("button", { name: "Keel: English" }).click();
+  await expect(page.getByRole("heading", { name: "Test Customer, your time is booked!" })).toBeVisible();
+  await page.setViewportSize({ width: 320, height: 800 });
+  const summary = page.locator(".business-confirmation-summary");
+  await expect(summary.locator("strong")).toHaveText([
+    service.name,
+    employee.name,
+    "Thursday 10 December",
+    "12:00",
+    customerEmail,
+  ]);
+  expect(await summary.evaluate((element) => element.scrollWidth)).toBe(await summary.evaluate((element) => element.clientWidth));
 });

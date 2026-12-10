@@ -62,7 +62,7 @@ export function BookingPage({
   const [availabilityLoading, setAvailabilityLoading] = useState(false);
   const [availabilityError, setAvailabilityError] = useState("");
   const [bookingError, setBookingError] = useState("");
-  const [booking, setBooking] = useState(null);
+  const [confirmation, setConfirmation] = useState(null);
   const [saving, setSaving] = useState(false);
   const compactLayout = useMediaQuery("(max-width: 800px)");
   const [reviewOpen, setReviewOpen] = useState(false);
@@ -80,6 +80,7 @@ export function BookingPage({
     : [];
   const employeeCanBook = availableEmployees.some((item) => item.id === selectedEmployeeId);
   const lastReadyStep = !service ? 0 : !employeeCanBook ? 1 : !selectedSlot ? 2 : 3;
+  const booking = confirmation?.booking;
   const step = booking ? 4 : Math.min(historyStep, lastReadyStep);
   const previousStep = useRef(step);
   const stepTitles = [
@@ -180,7 +181,11 @@ export function BookingPage({
           },
         },
       );
-      setBooking(result.booking);
+      setConfirmation({
+        booking: result.booking,
+        customerName: values.customerName,
+        customerEmail: values.customerEmail,
+      });
     } catch (error) {
       if (error.status === 409) {
         setBookingError(t.bookingConflict);
@@ -225,18 +230,20 @@ export function BookingPage({
   }
 
   if (step === 4 && booking) {
+    const { customerName, customerEmail } = confirmation;
     const bookedDate = parseISO(getDateKey(booking.startAt, business.timezone));
     return (
       <section className="business-booking-wrap">
         <div className="business-booking-success">
           <span className="business-success-check" aria-hidden="true">✓</span>
-          <h1 ref={stepHeading} tabIndex={-1}>{t.bookingConfirmed}</h1>
+          <h1 ref={stepHeading} tabIndex={-1}>{t.bookingConfirmed(customerName)}</h1>
           <p>{t.bookingConfirmation}</p>
           <div className="business-confirmation-summary">
             <p><span>{t.service}</span><strong>{booking.serviceName}</strong></p>
             <p><span>{t.employee}</span><strong>{booking.employee?.name || employee?.name}</strong></p>
             <p><span>{t.date}</span><strong>{getDateLabel(bookedDate, language)}</strong></p>
             <p><span>{t.time}</span><strong>{getTimeLabel(booking.startAt, business.timezone, language)}</strong></p>
+            <p><span>{t.email}</span><strong>{customerEmail}</strong></p>
           </div>
           <a className="business-button" href={`/business/${encodeURIComponent(slug)}`}>
             {t.home}

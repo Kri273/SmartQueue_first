@@ -1047,6 +1047,7 @@
   margin: 10px 0;
   color: var(--business-primary-text);
   font-size: 32px;
+  overflow-wrap: anywhere;
 }
 
 .business-booking-success > p {
@@ -1075,7 +1076,14 @@
 }
 
 .business-confirmation-summary span {
+  flex: none;
   color: var(--business-muted);
+}
+
+.business-confirmation-summary strong {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  text-align: end;
 }
 
 .business-site-footer {
