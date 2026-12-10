@@ -269,9 +269,20 @@ test.describe("today's dashboard summary", () => {
     expect(firstQuery.get("todayFrom")).toBe("2026-10-24T21:00:00.000Z");
     expect(firstQuery.get("todayTo")).toBe("2026-10-25T22:00:00.000Z");
     const card = page.locator(".dashboard-stat-card").filter({ hasText: "Tänased broneeringud" });
+    const weeklyCard = page.locator(".dashboard-stat-card").nth(1);
     const agenda = page.locator(".dashboard-agenda-panel");
     await expect(card.locator("strong")).toHaveText("2");
-    await expect(card.locator("small")).toHaveText("1 sel nädalal");
+    await expect(weeklyCard).toContainText("Selle nädala broneeringud");
+    await expect(weeklyCard.locator("strong")).toHaveText("1");
+    await card.getByRole("button", { name: "Millised staatused lähevad arvesse?" }).hover();
+    await expect(card.getByRole("tooltip")).toContainText("ootel, kinnitatud ja lõpetatud");
+    await page.mouse.move(0, 0);
+    await expect(card.getByRole("tooltip")).toBeHidden();
+    const weeklyInfo = weeklyCard.getByRole("button", { name: "Millised staatused lähevad arvesse?" });
+    await weeklyInfo.focus();
+    await expect(weeklyCard.getByRole("tooltip")).toContainText("ainult valitud nädala ootel ja kinnitatud");
+    await weeklyInfo.press("Escape");
+    await expect(weeklyCard.getByRole("tooltip")).toBeHidden();
     await expect(agenda.getByText("Alex Client")).toBeVisible();
     await expect(agenda.getByText("Completed Client")).toBeVisible();
 
@@ -284,7 +295,8 @@ test.describe("today's dashboard summary", () => {
     expect(nextQuery.get("from")).not.toBe(firstQuery.get("from"));
     expect(nextQuery.get("todayFrom")).toBe(firstQuery.get("todayFrom"));
     expect(nextQuery.get("todayTo")).toBe(firstQuery.get("todayTo"));
-    await expect(card.locator("small")).toHaveText("0 sel nädalal");
+    await expect(weeklyCard).toContainText("Valitud nädala broneeringud");
+    await expect(weeklyCard.locator("strong")).toHaveText("0");
     await expect(card.locator("strong")).toHaveText("2");
     await expect(agenda.getByText("Alex Client")).toBeVisible();
     await expect(agenda.getByText("Completed Client")).toBeVisible();
@@ -756,7 +768,7 @@ test("calendar uses the device time zone and keeps its compact date picker usabl
   expect(agenda.x).toBe(desktopPicker.x);
   expect(agenda.y - desktopPicker.y - desktopPicker.height).toBeGreaterThanOrEqual(12);
   await expect(page.locator(".dashboard-queue-panel")).toHaveCount(0);
-  await expect(page.locator(".dashboard-stat-card")).toHaveCount(3);
+  await expect(page.locator(".dashboard-stat-card")).toHaveCount(4);
   const stats = page.locator(".dashboard-stats-grid");
   const calendar = page.locator(".dashboard-calendar-panel");
   const desktopStats = await stats.boundingBox();
@@ -801,7 +813,8 @@ test("calendar uses the device time zone and keeps its compact date picker usabl
   await page.getByRole("button", { name: "Nädalavaade" }).click();
   await expect(page.getByRole("button", { name: "Päevavaade" })).toBeVisible();
   await page.getByRole("button", { name: "Päevavaade" }).click();
-  expect(await internalOverflow()).toBe(false);
+  await expect(page.getByRole("button", { name: "Nädalavaade" })).toBeVisible();
+  await expect.poll(internalOverflow).toBe(false);
   const eveningHour = scheduler.getByText("18:00", { exact: true }).first();
   await eveningHour.scrollIntoViewIfNeeded();
   await expect(eveningHour).toBeInViewport();

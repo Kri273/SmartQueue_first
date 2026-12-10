@@ -667,7 +667,7 @@
 
 .dashboard-stats-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: clamp(12px, 1.4vw, 20px);
 }
 
@@ -728,9 +728,10 @@
 }
 
 .dashboard-stat-card {
+  position: relative;
   display: grid;
   min-height: 100px;
-  align-content: center;
+  align-content: start;
   gap: 7px;
   padding: 15px 18px;
   border: 1px solid var(--dashboard-border);
@@ -738,9 +739,62 @@
   background: var(--dashboard-surface);
 }
 
-.dashboard-stat-card > span {
+.dashboard-stat-heading {
+  display: flex;
+  min-height: 24px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
   color: var(--dashboard-muted);
   font-size: 11px;
+}
+
+.dashboard-stat-help {
+  flex: none;
+}
+
+.dashboard-stat-help button {
+  display: grid;
+  width: 24px;
+  height: 24px;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  color: var(--dashboard-picker-ink, var(--dashboard-action-fill));
+  background: transparent;
+  cursor: pointer;
+}
+
+.dashboard-stat-help button:hover,
+.dashboard-stat-help button:focus-visible {
+  background: var(--dashboard-calendar-tint);
+}
+
+.dashboard-stat-help button:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 1px;
+}
+
+.dashboard-stat-help svg {
+  width: 16px;
+  height: 16px;
+}
+
+.dashboard-stat-tooltip {
+  position: absolute;
+  z-index: 4;
+  inset-block-start: 100%;
+  inset-inline-start: 0;
+  width: min(230px, calc(100vw - 24px));
+  padding: 10px;
+  border: 1px solid var(--dashboard-border);
+  border-radius: 8px;
+  color: var(--dashboard-ink);
+  background: var(--dashboard-surface);
+  box-shadow: 0 8px 22px rgb(9 20 40 / 20%);
+  font-size: 12px;
+  line-height: 1.5;
 }
 
 .dashboard-stat-card strong {
@@ -2846,8 +2900,8 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .dashboard-stats-grid > :last-child {
-    grid-column: 1 / -1;
+  .dashboard-stat-card:nth-child(even) .dashboard-stat-tooltip {
+    inset-inline: auto 0;
   }
 
   .dashboard-stat-card {

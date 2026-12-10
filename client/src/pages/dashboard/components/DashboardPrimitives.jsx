@@ -1,11 +1,48 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useId, useRef, useState } from "react";
+import { DashboardIcon } from "./DashboardIcon.jsx";
 
-export function DashboardStatCard({ label, value, detail, valueClassName = "" }) {
+export function DashboardStatCard({ label, value, detail, info, infoLabel, valueClassName = "" }) {
+  const infoId = useId();
+  const [infoOpen, setInfoOpen] = useState(false);
+
   return (
-    <article className="dashboard-stat-card">
-      <span>{label}</span>
+    <article
+      className="dashboard-stat-card"
+      onMouseLeave={(event) => {
+        if (infoOpen && !event.currentTarget.querySelector(":focus-visible")) setInfoOpen(false);
+      }}
+    >
+      <div className="dashboard-stat-heading">
+        <span>{label}</span>
+        {info && (
+          <div
+            className="dashboard-stat-help"
+            onMouseEnter={() => setInfoOpen(true)}
+          >
+            <button
+              type="button"
+              aria-label={infoLabel}
+              aria-describedby={infoId}
+              onFocus={() => setInfoOpen(true)}
+              onBlur={() => setInfoOpen(false)}
+              onClick={(event) => {
+                event.currentTarget.focus({ preventScroll: true });
+                setInfoOpen(true);
+              }}
+              onKeyDown={(event) => {
+                if (event.key === "Escape") setInfoOpen(false);
+              }}
+            >
+              <DashboardIcon name="info" />
+            </button>
+            <span className="dashboard-stat-tooltip" id={infoId} role="tooltip" hidden={!infoOpen}>
+              {info}
+            </span>
+          </div>
+        )}
+      </div>
       <strong className={valueClassName}>{value}</strong>
-      <small>{detail}</small>
+      {detail != null && <small>{detail}</small>}
     </article>
   );
 }

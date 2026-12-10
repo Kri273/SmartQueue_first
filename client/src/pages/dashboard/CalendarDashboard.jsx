@@ -1108,6 +1108,7 @@ function CalendarDashboard() {
               employeeFilter={employeeFilter}
               employees={employees}
               getTimeLabel={getTimeLabel}
+              isChangingWeek={isChangingWeek}
               language={language}
               locale={locale}
               onCalendarDateChange={onCalendarDateChange}

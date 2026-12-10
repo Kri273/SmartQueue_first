@@ -1,5 +1,6 @@
 import { Scheduler } from "calendarkit-pro";
 import "calendarkit-pro/styles.css";
+import { isSameWeek } from "date-fns";
 import { useMemo } from "react";
 import { getBookingCustomerName, serviceColors } from "../../../utils/bookingEvents.js";
 import { DashboardStatCard, PanelHeader } from "./DashboardPrimitives.jsx";
@@ -19,6 +20,7 @@ export function CalendarOverview(props) {
     employeeFilter,
     employees,
     getTimeLabel,
+    isChangingWeek,
     language,
     locale,
     onCalendarDateChange,
@@ -44,6 +46,10 @@ export function CalendarOverview(props) {
       ),
     },
   }), [locale]);
+  const isCurrentWeek = isSameWeek(selectedDate, new Date(), { weekStartsOn: 1 });
+  const weeklyBookingCount = bookings.filter(({ status }) =>
+    status === "PENDING" || status === "CONFIRMED",
+  ).length;
 
   return <>
     {(!employees.length || !services.length) && (
@@ -66,7 +72,14 @@ export function CalendarOverview(props) {
       <DashboardStatCard
         label={t.scheduledBookings}
         value={todaysBookings.length}
-        detail={`${bookings.filter((booking) => ["PENDING", "CONFIRMED"].includes(booking.status)).length} ${t.thisWeek}`}
+        info={t.todaysBookingsInfo}
+        infoLabel={t.bookingCountInfo}
+      />
+      <DashboardStatCard
+        label={isCurrentWeek ? t.thisWeeksBookings : t.selectedWeeksBookings}
+        value={isChangingWeek ? "—" : weeklyBookingCount}
+        info={t.weeklyBookingsInfo}
+        infoLabel={t.bookingCountInfo}
       />
       <DashboardStatCard
         label={t.occupancy}
