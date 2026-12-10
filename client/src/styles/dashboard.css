@@ -2240,29 +2240,35 @@
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(64px, 1fr));
   gap: 6px;
-  padding: 2px;
+  padding: 3px;
 }
 
 .available-time-option {
   min-height: 34px;
-  border: 1px solid #dce3ed;
+  border: 1px solid var(--dashboard-border);
   border-radius: 7px;
-  color: #34445b;
-  background: #fff;
+  color: var(--dashboard-ink);
+  background: var(--booking-time-fill, var(--dashboard-surface));
   cursor: pointer;
   font: inherit;
   font-size: 11px;
 }
 
-.available-time-option:hover {
-  border-color: #8eaff2;
-  color: var(--dashboard-blue);
+.available-time-option[aria-pressed="false"]:hover {
+  border-color: var(--dashboard-picker-ink, var(--dashboard-action-fill));
+  color: var(--dashboard-picker-ink, var(--dashboard-action-fill));
 }
 
-.available-time-option.is-selected {
-  border-color: var(--dashboard-blue);
-  color: #fff;
-  background: var(--dashboard-blue);
+.available-time-option[aria-pressed="true"] {
+  border-color: var(--dashboard-picker-ink, var(--dashboard-action-fill));
+  color: var(--booking-time-selected-ink, #fff);
+  background: var(--dashboard-picker-ink, var(--dashboard-action-fill));
+  font-weight: 700;
+}
+
+.available-time-option:focus-visible {
+  outline: 2px solid var(--dashboard-picker-ink, var(--dashboard-action-fill));
+  outline-offset: 1px;
 }
 
 .availability-message {
@@ -2502,6 +2508,8 @@
   --dashboard-surface: #1c2a3d;
   --dashboard-page: #111a28;
   --dashboard-picker-ink: #a9c8ff;
+  --booking-time-fill: #172437;
+  --booking-time-selected-ink: var(--dashboard-page);
   color-scheme: dark;
 }
 
@@ -2554,8 +2562,7 @@
 .dashboard-shell[data-theme="dark"] input,
 .dashboard-shell[data-theme="dark"] select:not(:where(.booking-details-status)),
 .dashboard-shell[data-theme="dark"] textarea,
-.dashboard-shell[data-theme="dark"] .working-hours-form input,
-.dashboard-shell[data-theme="dark"] .available-time-option {
+.dashboard-shell[data-theme="dark"] .working-hours-form input {
   border-color: var(--dashboard-border);
   color: var(--dashboard-ink);
   background: #172437;

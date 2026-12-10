@@ -327,6 +327,35 @@ test("booking modal offers times and displays a server conflict inside the modal
   );
 });
 
+test("the selected booking time stays visible in dark mode", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("smartQueueTheme", "dark"));
+  await page.clock.setFixedTime(new Date("2026-12-03T08:00:00Z"));
+  await openDashboard(page);
+  await page.getByRole("button", { name: "Uus broneering" }).click();
+  const dialog = page.getByRole("dialog", { name: "Uus broneering" });
+  await dialog.getByLabel("Vali teenus").selectOption(serviceId);
+  await dialog.getByLabel("Vali töötaja").selectOption(employeeId);
+  await dialog.locator('[data-day="2026-12-07"] .rdp-day_button').click();
+
+  const times = dialog.locator(".available-time-option");
+  await expect(times).toHaveCount(2);
+  const firstTime = times.first();
+  const secondTime = times.last();
+  await firstTime.click();
+  await dialog.getByRole("heading").hover();
+  await expect(firstTime).toHaveAttribute("aria-pressed", "true");
+  await expect(firstTime).toHaveCSS("background-color", "rgb(169, 200, 255)");
+  await expect(firstTime).toHaveCSS("color", "rgb(17, 26, 40)");
+  await expect(firstTime).toHaveCSS("font-weight", "700");
+  await expect(secondTime).toHaveCSS("background-color", "rgb(23, 36, 55)");
+
+  await secondTime.press("Space");
+  await expect(secondTime).toHaveAttribute("aria-pressed", "true");
+  await expect(secondTime).toHaveCSS("background-color", "rgb(169, 200, 255)");
+  await expect(firstTime).toHaveAttribute("aria-pressed", "false");
+  await expect(firstTime).toHaveCSS("background-color", "rgb(23, 36, 55)");
+});
+
 test("booking modal traps keyboard focus and returns it on Escape", async ({ page }) => {
   await openDashboard(page);
   const trigger = page.getByRole("button", { name: "Uus broneering" });

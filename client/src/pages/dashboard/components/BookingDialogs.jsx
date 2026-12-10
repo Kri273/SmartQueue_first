@@ -260,11 +260,7 @@ export function BookingDialog(props) {
                         <button
                           key={slot.startAt}
                           type="button"
-                          className={
-                            selectedTime === time
-                              ? "available-time-option is-selected"
-                              : "available-time-option"
-                          }
+                          className="available-time-option"
                           aria-pressed={selectedTime === time}
                           onClick={() => {
                             bookingForm.setValue("time", time, {
