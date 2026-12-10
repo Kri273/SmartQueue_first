@@ -15,12 +15,16 @@ export const serviceColors = [
 
 export const bookingStatuses = ["PENDING", "CONFIRMED", "COMPLETED", "NO_SHOW", "CANCELLED"];
 
+export function getBookingCustomerName(booking) {
+  return booking.customerName ?? booking.customer.name;
+}
+
 export function toCalendarEvent(booking, index = 0) {
   const color = booking.service?.color || serviceColors[index % serviceColors.length];
 
   return {
     id: booking.id,
-    title: booking.customer.name,
+    title: getBookingCustomerName(booking),
     start: new Date(booking.startAt),
     end: new Date(booking.endAt),
     color,

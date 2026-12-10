@@ -177,7 +177,7 @@ test("booking and auth API against PostgreSQL", { skip: !databaseUrl }, async (t
     });
   });
 
-  await t.test("guest confirmation omits contact details and preserves an existing customer", async () => {
+  await t.test("bookings keep their own names when staff and guests reuse a customer email", async () => {
     const originalContact = { customerName: "Existing Customer", customerPhone: "555-0101" };
     const original = await createBooking(dashboardPath, "09:00", originalContact, token);
     assert.equal(original.status, 201);
@@ -207,6 +207,19 @@ test("booking and auth API against PostgreSQL", { skip: !databaseUrl }, async (t
     assert.equal(updated.status, 201);
     assert.equal(updated.body.booking.customer.name, "Staff Updated Name");
     assert.equal(updated.body.booking.customer.phone, "555-0102");
+
+    const range = new URLSearchParams({
+      from: `${bookingDate}T09:00:00Z`,
+      to: `${bookingDate}T10:30:00Z`,
+    });
+    const workspace = await request(`/dashboard?${range}`, { token });
+    assert.equal(workspace.status, 200);
+    const bookings = workspace.body.bookings.filter((booking) => booking.customerId === existing.id);
+    assert.deepEqual(bookings.map((booking) => booking.customerName), [
+      originalContact.customerName,
+      "Guest Provided Name",
+      "Staff Updated Name",
+    ]);
   });
 
   await t.test("only one simultaneous guest booking can reserve a slot", async () => {
@@ -315,6 +328,7 @@ test("booking and auth API against PostgreSQL", { skip: !databaseUrl }, async (t
       employeeId: employee.id,
       serviceId: service.id,
       customerId: customer.id,
+      customerName: customer.name,
       serviceName: service.name,
       durationMinutes: 30,
       price: 40,

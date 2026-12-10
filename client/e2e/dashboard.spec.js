@@ -155,11 +155,13 @@ test("calendar shows customers, filters staff, and opens booking contact details
   const booking = workspace.bookings[0];
   booking.startAt = "2026-12-03T09:00:00.000Z";
   booking.endAt = "2026-12-03T09:30:00.000Z";
+  booking.customerName = booking.customer.name;
+  booking.customer.name = "Renamed Profile";
   const olderUpcoming = {
     ...booking,
     id: "older-upcoming",
     startAt: "2026-12-16T10:00:00.000Z",
-    customer: { ...booking.customer, name: "Future Client" },
+    customerName: "Future Client",
   };
   workspace.upcomingBookings.push(olderUpcoming);
   await page.clock.setFixedTime(new Date("2026-12-03T08:00:00.000Z"));
@@ -173,6 +175,8 @@ test("calendar shows customers, filters staff, and opens booking contact details
   await expect(event).toContainText("Alex Client");
   await expect(event).not.toContainText("Mari Kas");
   const calendarSidebar = page.locator(".dashboard-calendar-sidebar");
+  await expect(calendarSidebar.locator(".dashboard-agenda-panel")).toContainText("Alex Client");
+  await expect(page.locator(".dashboard-stat-card").last()).toContainText("Alex Client");
   const employeeFilter = calendarSidebar.getByRole("combobox", { name: "Filtreeri töötaja järgi" });
   await employeeFilter.selectOption(secondEmployee.id);
   await expect(event).toHaveCount(0);
@@ -197,6 +201,7 @@ test("calendar shows customers, filters staff, and opens booking contact details
   await popover.getByRole("button", { name: /Alex Client/ }).click();
   const details = page.getByRole("dialog", { name: "Broneeringu üksikasjad" });
   await expect(details).toBeVisible();
+  await expect(details.locator("dd").first()).toContainText("Alex Client");
   await expect(details.locator("dt")).toHaveText(["Kliendi andmed", "Teenus", "Töötaja", "Staatus"]);
   await expect(details.getByText("555-0101", { exact: true })).toBeVisible();
   const status = details.getByRole("combobox", { name: "Staatus" });

@@ -267,6 +267,7 @@ async function createBooking(business, input, { isPublic = false } = {}) {
       data: {
         businessId: business.id,
         customerId: customer.id,
+        customerName,
         employeeId: employee.id,
         serviceId: service.id,
         startAt,

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { getBookingCustomerName } from "../../../utils/bookingEvents.js";
 
 function getStoredReadIds(storageKey) {
   try {
@@ -140,7 +141,7 @@ export function DashboardNotifications({
                       {" · "}
                       {getTimeLabel(booking.startAt, timezone, language)}
                     </span>
-                    <strong>{booking.customer.name}</strong>
+                    <strong>{getBookingCustomerName(booking)}</strong>
                     <span>
                       {booking.serviceName} · {booking.employee.name}
                     </span>

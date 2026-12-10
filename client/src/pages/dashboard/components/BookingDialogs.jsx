@@ -6,7 +6,7 @@ import "react-day-picker/style.css";
 import { translateError } from "../../../i18n/translations.js";
 import { dashboardRequest } from "../../../services/authApi.js";
 import { getBusinessToday } from "../../../utils/bookingDates.js";
-import { bookingStatuses } from "../../../utils/bookingEvents.js";
+import { bookingStatuses, getBookingCustomerName } from "../../../utils/bookingEvents.js";
 import { ModalFrame } from "./DashboardPrimitives.jsx";
 
 export function BookingDialog(props) {
@@ -359,7 +359,7 @@ export function BookingDetailsDialog(props) {
           <div>
             <dt>{t.customerDetails}</dt>
             <dd>
-              {selectedBooking.customer.name}
+              {getBookingCustomerName(selectedBooking)}
               <small>{selectedBooking.customer.email}</small>
               {selectedBooking.customer.phone && <small>{selectedBooking.customer.phone}</small>}
             </dd>

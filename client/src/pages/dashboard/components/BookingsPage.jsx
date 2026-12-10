@@ -1,5 +1,5 @@
 import { subDays } from "date-fns";
-import { bookingStatuses } from "../../../utils/bookingEvents.js";
+import { bookingStatuses, getBookingCustomerName } from "../../../utils/bookingEvents.js";
 import { DashboardIcon } from "./DashboardIcon.jsx";
 import { BookingStatus } from "./DashboardPrimitives.jsx";
 
@@ -131,7 +131,7 @@ export function BookingsPage(props) {
                   </span>
                 </td>
                 <td>
-                  <strong>{booking.customer.name}</strong>
+                  <strong>{getBookingCustomerName(booking)}</strong>
                   <span>{booking.customer.email}</span>
                 </td>
                 <td>{booking.serviceName}</td>

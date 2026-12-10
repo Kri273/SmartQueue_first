@@ -1,7 +1,7 @@
 import { Scheduler } from "calendarkit-pro";
 import "calendarkit-pro/styles.css";
 import { useMemo } from "react";
-import { serviceColors } from "../../../utils/bookingEvents.js";
+import { getBookingCustomerName, serviceColors } from "../../../utils/bookingEvents.js";
 import { DashboardStatCard, PanelHeader } from "./DashboardPrimitives.jsx";
 import { DashboardDateNavigator } from "./DashboardDateNavigator.jsx";
 import { DashboardIcon } from "./DashboardIcon.jsx";
@@ -84,7 +84,7 @@ export function CalendarOverview(props) {
               )
             : "—"
         }
-        detail={upcomingBooking?.customer?.name ?? t.noNextBooking}
+        detail={upcomingBooking ? getBookingCustomerName(upcomingBooking) : t.noNextBooking}
         valueClassName="dashboard-stat-time"
       />
     </section>
@@ -117,7 +117,7 @@ export function CalendarOverview(props) {
                         }}
                       />
                       <span className="agenda-details">
-                        <strong>{booking.customer.name}</strong>
+                        <strong>{getBookingCustomerName(booking)}</strong>
                         <small>
                           {booking.serviceName} · {booking.durationMinutes} {t.minutes}
                         </small>

@@ -226,7 +226,8 @@ model Booking {
   endAt           DateTime      @map("end_at") @db.Timestamptz(3)
   status          BookingStatus @default(PENDING)
 
-  // Snapshot fields preserve the service details as they were when booked.
+  // Snapshot fields preserve the name and service details as they were when booked.
+  customerName    String        @map("customer_name") @db.VarChar(160)
   serviceName     String        @map("service_name") @db.VarChar(160)
   durationMinutes Int           @map("duration_minutes")
   price           Decimal       @db.Decimal(10, 2)
