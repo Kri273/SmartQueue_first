@@ -1,8 +1,8 @@
 import { zodResolver } from "@hookform/resolvers/zod";
-import { addDays, format } from "date-fns";
+import { addDays, format, isSameDay, isSameWeek } from "date-fns";
 import { enUS, et } from "date-fns/locale";
 import { useForm, useWatch } from "react-hook-form";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { z } from "zod";
 import calendarIcon from "../../assets/calendar-icon.svg";
 import bookingsIcon from "../../assets/bookings-icon.svg";
@@ -25,6 +25,7 @@ import { DashboardAccountMenu } from "./components/DashboardAccountMenu.jsx";
 import { DashboardIcon } from "./components/DashboardIcon.jsx";
 import { DashboardNotifications } from "./components/DashboardNotifications.jsx";
 import { PublicPageSettings } from "./components/PublicPageSettings.jsx";
+import { useDashboardSidebar } from "./hooks/useDashboardSidebar.js";
 import { useDashboardWorkspace } from "./hooks/useDashboardWorkspace.js";
 import "../../styles/dashboard.css";
 
@@ -222,9 +223,15 @@ function CalendarToolbar({
   onViewChange,
   calendarView,
   t,
+  toolbarRef,
 }) {
+  const today = new Date();
+  const isCurrentPeriod = calendarView === "day"
+    ? isSameDay(date, today)
+    : isSameWeek(date, today, { locale });
+
   return (
-    <div className="dashboard-calendar-toolbar">
+    <div className="dashboard-calendar-toolbar" ref={toolbarRef}>
       <h2 className="dashboard-section-title" aria-live="polite">
         {format(date, "LLLL yyyy", { locale })}
       </h2>
@@ -245,7 +252,12 @@ function CalendarToolbar({
         >
           ›
         </button>
-        <button type="button" className="today-button" onClick={onToday}>
+        <button
+          type="button"
+          className="today-button"
+          data-current={isCurrentPeriod || undefined}
+          onClick={onToday}
+        >
           {t.todayDate}
         </button>
         <button
@@ -265,7 +277,7 @@ function CalendarDashboard() {
   const t = translations[language];
   const [theme, setTheme] = useState(() => {
     const savedTheme = window.localStorage.getItem("smartQueueTheme");
-    return ["light", "dark", "ocean", "forest"].includes(savedTheme)
+    return ["light", "dark", "ocean", "forest", "glass", "borderless"].includes(savedTheme)
       ? savedTheme
       : "light";
   });
@@ -275,8 +287,10 @@ function CalendarDashboard() {
   const [selectedDate, setSelectedDate] = useState(() => new Date());
   const [calendarViewOverride, setCalendarView] = useState(null);
   const [page, setPage] = useState("calendar");
-  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const { sidebarOpen, sidebarSliding, sidebarRef, mainRef, toggleSidebar } = useDashboardSidebar();
   const mobileNavigation = useMediaQuery("(max-width: 850px)");
+  const topbarRef = useRef(null);
+  const calendarToolbarRef = useRef(null);
   const calendarView = calendarViewOverride ?? (mobileNavigation ? "day" : "week");
   const pageTitle = t[page === "public-page" ? "publicPage" : page];
   const sidebarToggleLabel = sidebarOpen ? t.hideSidebar : t.showSidebar;
@@ -944,6 +958,21 @@ function CalendarDashboard() {
     );
   };
   const onCalendarDateChange = (date) => setSelectedDate(date);
+  const onCalendarEmployeeFilterChange = (employeeId) => {
+    setEmployeeFilter(employeeId);
+    window.requestAnimationFrame(() => {
+      const toolbar = calendarToolbarRef.current;
+      if (!toolbar) return;
+
+      const stickyHeader = mobileNavigation ? sidebarRef.current : topbarRef.current;
+      const stickyHeaderHeight = stickyHeader?.offsetHeight ?? 0;
+      const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      window.scrollBy({
+        top: toolbar.getBoundingClientRect().top - stickyHeaderHeight - 12,
+        behavior: reduceMotion ? "instant" : "smooth",
+      });
+    });
+  };
   const calendarToolbar = useMemo(() => {
     const Toolbar = (props) => (
       <CalendarToolbar
@@ -952,6 +981,7 @@ function CalendarDashboard() {
         locale={locale}
         onViewChange={setCalendarView}
         t={t}
+        toolbarRef={calendarToolbarRef}
       />
     );
     return Toolbar;
@@ -959,8 +989,13 @@ function CalendarDashboard() {
   const roleLabel = getRoleLabel(role, t);
 
   return (
-    <div className="dashboard-shell flex min-h-screen" data-theme={theme}>
-      <aside id="dashboard-sidebar" className="dashboard-sidebar" inert={!mobileNavigation && !sidebarOpen}>
+    <div className="dashboard-shell flex min-h-screen" data-theme={theme} data-sidebar-sliding={sidebarSliding || undefined}>
+      <aside
+        id="dashboard-sidebar"
+        className="dashboard-sidebar"
+        inert={!mobileNavigation && !sidebarOpen}
+        ref={sidebarRef}
+      >
         <div className="dashboard-sidebar-content">
           <button type="button" className="dashboard-identity" onClick={() => setView("calendar")}>
             <img className="dashboard-brand-logo" src={logoSvgcal} alt="" draggable={false} />
@@ -989,8 +1024,8 @@ function CalendarDashboard() {
         </div>
       </aside>
 
-      <main className="dashboard-main">
-        <header className="dashboard-topbar">
+      <main className="dashboard-main" ref={mainRef}>
+        <header className="dashboard-topbar" ref={topbarRef}>
           <div className="dashboard-topbar-leading">
             {!mobileNavigation && (
               <button
@@ -1000,7 +1035,7 @@ function CalendarDashboard() {
                 aria-expanded={sidebarOpen}
                 aria-label={sidebarToggleLabel}
                 title={sidebarToggleLabel}
-                onClick={() => setSidebarOpen((open) => !open)}
+                onClick={toggleSidebar}
               >
                 <DashboardIcon name="sidebar" />
               </button>
@@ -1031,7 +1066,7 @@ function CalendarDashboard() {
             )}
             <button
               type="button"
-              className="language-toggle navbar-language-toggle"
+              className="navbar-language-toggle"
               onClick={() => {
                 setLanguage((current) => (current === "et" ? "en" : "et"));
                 setActionError("");
@@ -1112,10 +1147,10 @@ function CalendarDashboard() {
               language={language}
               locale={locale}
               onCalendarDateChange={onCalendarDateChange}
+              onEmployeeFilterChange={onCalendarEmployeeFilterChange}
               onCalendarEventClick={onCalendarEventClick}
               selectedDate={selectedDate}
               services={services}
-              setEmployeeFilter={setEmployeeFilter}
               setSelectedBooking={setSelectedBooking}
               setView={setView}
               t={t}
@@ -1183,20 +1218,20 @@ function CalendarDashboard() {
             />
           )}
         </div>
-        {workspace && ["calendar", "bookings"].includes(page) && (
-          <button
-            type="button"
-            className="dashboard-floating-booking-button radial-reveal"
-            aria-label={t.newBooking}
-            title={t.newBooking}
-            onClick={openNewBooking}
-            onPointerEnter={setHoverOrigin}
-          >
-            <span aria-hidden="true">+</span>
-            <span>{t.newBooking}</span>
-          </button>
-        )}
       </main>
+      {workspace && ["calendar", "bookings"].includes(page) && (
+        <button
+          type="button"
+          className="dashboard-action-button dashboard-floating-booking-button radial-reveal"
+          aria-label={t.newBooking}
+          title={t.newBooking}
+          onClick={openNewBooking}
+          onPointerEnter={setHoverOrigin}
+        >
+          <span aria-hidden="true">+</span>
+          <span>{t.newBooking}</span>
+        </button>
+      )}
 
       {showBookingForm && workspace && (
         <BookingDialog

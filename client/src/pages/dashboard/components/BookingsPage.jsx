@@ -36,14 +36,23 @@ export function BookingsPage(props) {
 
   return <section className="dashboard-panel dashboard-bookings-panel" aria-labelledby="bookings-heading">
     <header className="dashboard-bookings-heading">
-      <div>
-        <h1 className="dashboard-section-title" id="bookings-heading">{t.bookings}</h1>
-        <p aria-live="polite">{weekLabel}</p>
-      </div>
+      <h1 className="dashboard-section-title" id="bookings-heading">{t.bookings}</h1>
       <div className="dashboard-bookings-period">
-        <button type="button" className="secondary-button" aria-label={t.previousWeek} onClick={() => onWeekChange(-1)}>‹</button>
-        <button type="button" className="secondary-button" onClick={() => onWeekChange(0)}>{t.currentWeek}</button>
-        <button type="button" className="secondary-button" aria-label={t.nextWeek} onClick={() => onWeekChange(1)}>›</button>
+        <button type="button" className="dashboard-bookings-week-arrow" aria-label={t.previousWeek} onClick={() => onWeekChange(-1)}>
+          <DashboardIcon name="chevronLeft" />
+        </button>
+        <button
+          type="button"
+          className="dashboard-bookings-week-label"
+          title={t.returnToCurrentWeek}
+          onClick={() => onWeekChange(0)}
+        >
+          <span aria-live="polite">{weekLabel}</span>
+          <span className="sr-only"> · {t.returnToCurrentWeek}</span>
+        </button>
+        <button type="button" className="dashboard-bookings-week-arrow" aria-label={t.nextWeek} onClick={() => onWeekChange(1)}>
+          <DashboardIcon name="chevronRight" />
+        </button>
       </div>
     </header>
     <div className="dashboard-list-filters">

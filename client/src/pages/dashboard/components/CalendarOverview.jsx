@@ -24,10 +24,10 @@ export function CalendarOverview(props) {
     language,
     locale,
     onCalendarDateChange,
+    onEmployeeFilterChange,
     onCalendarEventClick,
     selectedDate,
     services,
-    setEmployeeFilter,
     setSelectedBooking,
     setView,
     t,
@@ -150,7 +150,7 @@ export function CalendarOverview(props) {
               <span className="dashboard-filter-control">
                 <select
                   value={employeeFilter}
-                  onChange={(event) => setEmployeeFilter(event.target.value)}
+                  onChange={(event) => onEmployeeFilterChange(event.target.value)}
                 >
                   <option value="all">{t.allEmployees}</option>
                   {employees.map((employee) => (

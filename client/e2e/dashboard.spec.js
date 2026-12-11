@@ -415,16 +415,29 @@ test("the notification panel keeps its rows readable in dark mode", async ({ pag
 
 test("the bookings list has readable dark controls and changes week without stale rows", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
+  await page.clock.setFixedTime(new Date("2026-12-23T12:00:00Z"));
   await page.addInitScript(() => localStorage.setItem("smartQueueTheme", "dark"));
   const firstWorkspaceRequest = page.waitForRequest("**/api/dashboard?*");
   await openDashboard(page);
+  const restingArrowFill = await page.locator(".today-button").evaluate((button) => getComputedStyle(button).backgroundColor);
   const initialQuery = new URL((await firstWorkspaceRequest).url()).searchParams;
   await page.getByRole("navigation").getByRole("button", { name: "Broneeringud" }).click();
   await expect(page.getByRole("heading", { name: "Broneeringud" })).toBeVisible();
   await expect(page.getByRole("row", { name: /Alex Client/ })).toBeVisible();
-  for (const button of await page.locator(".dashboard-bookings-period").getByRole("button").all()) {
-    await expect(button).toHaveCSS("color", "rgb(231, 237, 247)");
-    await expect(button).toHaveCSS("background-color", "rgb(23, 36, 55)");
+  const period = page.locator(".dashboard-bookings-period");
+  const weekLabel = period.getByRole("button", { name: /Naase praegusesse nädalasse/ });
+  const dateRange = weekLabel.locator("[aria-live]");
+  const initialRange = await dateRange.innerText();
+  const arrows = period.getByRole("button", { name: /eelmine|järgmine/i });
+  const arrowPositions = () => arrows.evaluateAll((buttons) => buttons.map((button) => button.getBoundingClientRect().x));
+  const initialArrowPositions = await arrowPositions();
+  await expect(weekLabel).toHaveCSS("color", "rgb(231, 237, 247)");
+  await expect(weekLabel).toHaveCSS("border-top-width", "0px");
+  for (const button of await arrows.all()) {
+    await expect(button).toHaveCSS("border-top-width", "0px");
+    await expect(button).toHaveCSS("color", "rgb(169, 200, 255)");
+    await expect(button).toHaveCSS("background-color", restingArrowFill);
+    await expect(button.locator("svg")).toHaveCSS("width", "18px");
   }
   await expect(page.locator(".booking-status")).toHaveCSS("background-color", "rgb(62, 46, 27)");
   await expect(page.locator(".table-action-button")).toHaveCSS("color", "rgb(169, 200, 255)");
@@ -449,6 +462,8 @@ test("the bookings list has readable dark controls and changes week without stal
     const nextQuery = new URL((await nextRequest).url()).searchParams;
     const days = (new Date(nextQuery.get("from")) - new Date(initialQuery.get("from"))) / 86_400_000;
     expect(Math.round(days)).toBe(7);
+    await expect(dateRange).toHaveText(/2026.*2027/);
+    expect(await arrowPositions()).toEqual(initialArrowPositions);
     await expect(page.getByRole("row", { name: /Alex Client/ })).toHaveCount(0);
     await expect(bookingsSection.getByRole("status")).toBeVisible();
   } finally {
@@ -465,6 +480,8 @@ test("the bookings list has readable dark controls and changes week without stal
   await expect(page.getByRole("row", { name: /Next Week Customer/ })).toHaveCount(0);
   await bookingsSection.getByRole("alert").getByRole("button").click();
   await expect(page.getByRole("row", { name: /Next Week Customer/ })).toBeVisible();
+  await weekLabel.click();
+  await expect(dateRange).toHaveText(initialRange);
 });
 
 test("Availability keeps add actions and staff cards usable at 320px", async ({
@@ -610,10 +627,34 @@ test("customer page settings are visible in the dashboard and persist", async ({
 
   await page.getByRole("button", { name: "Kliendileht" }).click();
   await expect(page.getByRole("heading", { name: "Välimus" })).toBeVisible();
-  await expect(page.getByRole("link", { name: /Ava lehe eelvaade/ })).toHaveAttribute(
-    "href",
-    "/business/demo-shop",
-  );
+  const account = page.getByRole("button", { name: "Ava konto menüü" });
+  await account.click();
+  await page.getByRole("combobox", { name: "Teema" }).selectOption("ocean");
+  await account.click();
+  const previewLink = page.getByRole("link", { name: /Ava lehe eelvaade.*avaneb uuel vahelehel/ });
+  await expect(previewLink).toHaveAttribute("href", "/business/demo-shop");
+  await expect(previewLink).toHaveAttribute("target", "_blank");
+  await expect(previewLink.locator("svg")).toBeVisible();
+  await expect(previewLink).toHaveCSS("background-color", "rgb(8, 109, 135)");
+  await previewLink.hover({ position: { x: 15, y: 20 } });
+  const revealStyle = () => previewLink.evaluate((link) => {
+    const reveal = getComputedStyle(link, "::before");
+    return { fill: reveal.backgroundColor, clip: reveal.clipPath };
+  });
+  await expect.poll(revealStyle).toEqual({
+    fill: "rgb(6, 84, 104)",
+    clip: expect.stringMatching(/^circle\([1-9][\d.]*px at 15px 20px\)$/),
+  });
+  await page.context().route("**/api/public/businesses/demo-shop", (route) => route.fulfill({
+    json: { business: { ...makeWorkspace().business, heroTitle: "Demo Studio Preview" }, services: [], employees: [] },
+  }));
+  const popupPromise = page.waitForEvent("popup");
+  await previewLink.click();
+  const publicPreview = await popupPromise;
+  await expect(publicPreview).toHaveURL(/\/business\/demo-shop$/);
+  await expect(publicPreview.getByRole("heading", { name: "Demo Studio Preview" })).toBeVisible();
+  await publicPreview.close();
+  await expect(page.getByRole("heading", { name: "Välimus" })).toBeVisible();
   await page.getByLabel("Aadress", { exact: true }).fill("Pärnu mnt 10, Tallinn");
   await page.getByLabel("Päise tervitustekst").fill("Tere tulemast");
   await page.getByLabel("Päise pealkiri").fill("Sinu lemmikstuudio");
@@ -696,10 +737,13 @@ test("employee and service descriptions can be edited and employees removed", as
     });
   await kaisaSchedule.locator("summary").click();
   await expect(page.getByRole("button", { name: /Muuda tööajad/ })).toHaveCount(0);
+  const copyHours = kaisaSchedule.getByRole("button", { name: "Kopeeri ajad" });
+  await expect(copyHours).toBeDisabled();
   await kaisaSchedule
     .getByLabel("Kopeeri tööajad töötajalt")
     .selectOption("employee-test");
-  await kaisaSchedule.getByRole("button", { name: "Kopeeri ajad" }).click();
+  await expect(copyHours).toBeEnabled();
+  await copyHours.click();
   await expect(kaisaSchedule.locator(".availability-schedule-day").first()).toContainText(
     "09:00–12:00, 13:00–17:00",
   );
@@ -830,14 +874,6 @@ test("the desktop sidebar can collapse while mobile navigation stays available",
   const sidebar = page.locator("#dashboard-sidebar");
   const main = page.locator(".dashboard-main");
   const toggle = page.locator(".dashboard-sidebar-toggle");
-  await sidebar.evaluate((element) => {
-    const properties = new Set();
-    element.addEventListener("transitionrun", (event) => {
-      if (event.target !== element) return;
-      properties.add(event.propertyName);
-      element.dataset.testTransitions = Array.from(properties).join(" ");
-    });
-  });
   await expect(sidebar).toBeVisible();
   await expect(toggle).toHaveAttribute("aria-expanded", "true");
   const mainWithSidebar = await main.boundingBox();
@@ -845,7 +881,6 @@ test("the desktop sidebar can collapse while mobile navigation stays available",
   await page.getByRole("button", { name: "Peida külgriba" }).click();
   await expect(sidebar).toHaveJSProperty("inert", true);
   await expect(toggle).toHaveAttribute("aria-expanded", "false");
-  await expect(sidebar).toHaveAttribute("data-test-transitions", /margin-(left|inline-start)/);
   await expect(sidebar).toBeHidden();
   expect((await main.boundingBox()).width).toBeGreaterThan(mainWithSidebar.width);
 
@@ -860,10 +895,32 @@ test("the desktop sidebar can collapse while mobile navigation stays available",
   await expect(sidebar).toBeHidden();
   await page.getByRole("button", { name: "Kuva külgriba" }).press("Space");
   await expect(sidebar).toBeVisible();
+  await expect.poll(async () => (await main.boundingBox()).x).toBe(mainWithSidebar.x);
   await expect(toggle).toBeFocused();
 
+  const reversal = await toggle.evaluate(async (button) => {
+    const main = button.closest("main");
+    const nextFrame = () => new Promise(requestAnimationFrame);
+    button.click();
+    await nextFrame();
+    await nextFrame();
+    const before = main.getBoundingClientRect().left;
+    button.click();
+    const after = main.getBoundingClientRect().left;
+    await nextFrame();
+    button.click();
+    return { before, after, overflow: document.documentElement.scrollWidth - innerWidth };
+  });
+  expect(Math.abs(reversal.after - reversal.before)).toBeLessThan(2);
+  expect(reversal.overflow).toBe(0);
+  await expect(sidebar).toBeHidden();
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await expect(sidebar).toHaveCSS("transition-duration", "0s");
+  await toggle.press("Space");
+  await expect(sidebar.getByRole("button", { name: "Kalender", exact: true })).toBeVisible();
+  await expect(page.locator(".dashboard-shell")).not.toHaveAttribute("data-sidebar-sliding", "true");
+  expect((await main.boundingBox()).x).toBe(mainWithSidebar.x);
 });
 
 test("the sidebar logo returns to Calendar without selecting the branding", async ({ page }) => {
@@ -904,6 +961,9 @@ test("the sidebar logo returns to Calendar without selecting the branding", asyn
   await expect(logo.locator("img")).toHaveJSProperty("draggable", false);
 
   await logo.hover();
+  await expect(logo).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  await expect(logo.locator("img")).not.toHaveCSS("transform", "none");
+  await expect(logo.locator(".dashboard-identity-text")).not.toHaveCSS("text-shadow", "none");
   await expect(brandName).toHaveCSS("text-decoration-line", "none");
   const brand = await brandName.boundingBox();
   const textMiddle = brand.y + brand.height / 2;
@@ -966,6 +1026,40 @@ test("mobile navigation keeps every destination and account control accessible a
   await expect(activeDestination).toHaveText("Bookings");
 });
 
+test("changing the employee on mobile scrolls to the filtered calendar below the sticky navigation", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.clock.setFixedTime(new Date("2026-12-10T08:00:00.000Z"));
+  const workspace = makeWorkspace();
+  const secondEmployee = { ...workspace.employees[0], id: "second-employee", name: "Kaisa Test" };
+  workspace.employees.push(secondEmployee);
+  workspace.bookings[0].startAt = "2026-12-10T09:00:00.000Z";
+  workspace.bookings[0].endAt = "2026-12-10T09:30:00.000Z";
+  await openDashboard(page, workspace);
+
+  const filter = page.getByRole("combobox", { name: "Filtreeri töötaja järgi" });
+  const booking = page.locator('[data-ck-event-id="booking-test"]');
+  const toolbar = page.locator(".dashboard-calendar-toolbar");
+  const calendarOffset = () => toolbar.evaluate((element) => {
+    const navigation = document.getElementById("dashboard-sidebar");
+    return Math.round(element.getBoundingClientRect().top - navigation.getBoundingClientRect().bottom);
+  });
+
+  await expect(booking).toBeVisible();
+  await filter.scrollIntoViewIfNeeded();
+  expect(await calendarOffset()).toBeLessThan(0);
+  await filter.selectOption(secondEmployee.id);
+  await expect(booking).toHaveCount(0);
+  await expect.poll(calendarOffset).toBe(12);
+  await expect(toolbar).toBeInViewport();
+
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await filter.scrollIntoViewIfNeeded();
+  expect(await calendarOffset()).toBeLessThan(0);
+  await filter.selectOption("all");
+  await expect(booking).toBeVisible();
+  await expect.poll(calendarOffset).toBe(12);
+});
+
 test("the small calendar and booking calendar follow each other's selected dates", async ({ page }) => {
   await page.clock.setFixedTime(new Date("2026-12-02T12:00:00Z"));
   await openDashboard(page);
@@ -973,10 +1067,24 @@ test("the small calendar and booking calendar follow each other's selected dates
   const monthCaption = picker.locator(".rdp-caption_label");
   const calendarToolbar = page.locator(".dashboard-calendar-toolbar");
   const toolbarMonth = calendarToolbar.getByRole("heading");
+  const todayButton = calendarToolbar.getByRole("button", { name: "Täna" });
+  const prev = calendarToolbar.getByRole("button", { name: /eelmine/i });
+  const next = calendarToolbar.getByRole("button", { name: /järgmine/i });
+  await expect(todayButton).toHaveAttribute("data-current", "true");
+  await prev.click();
+  await expect(todayButton).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  await next.click();
+  await expect(todayButton).toHaveAttribute("data-current", "true");
   await calendarToolbar.getByRole("button", { name: "Päevavaade" }).click();
   const calendarDate = page.locator("[data-ck-day-header] h2");
   const currentMonth = await monthCaption.innerText();
   const currentDate = await calendarDate.textContent();
+  await next.click();
+  await expect(todayButton).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  await calendarToolbar.getByRole("button", { name: "Nädalavaade" }).click();
+  await expect(todayButton).toHaveAttribute("data-current", "true");
+  await calendarToolbar.getByRole("button", { name: "Päevavaade" }).click();
+  await expect(todayButton).not.toHaveAttribute("data-current", "true");
 
   await picker.locator(".rdp-button_next").click();
   await expect(monthCaption).not.toHaveText(currentMonth);
@@ -986,11 +1094,114 @@ test("the small calendar and booking calendar follow each other's selected dates
   await expect(toolbarMonth).toHaveText("jaanuar 2027");
   await expect(picker.locator(".rdp-selected .rdp-day_button")).toBeVisible();
 
-  await calendarToolbar.getByRole("button", { name: "Täna" }).click();
+  await todayButton.click();
+  await expect(todayButton).toHaveAttribute("data-current", "true");
   await expect(monthCaption).toHaveText(currentMonth);
   await expect(calendarDate).toHaveText(currentDate);
   await expect(toolbarMonth).toHaveText("detsember 2026");
   await expect(picker.locator(".rdp-today.rdp-selected .rdp-day_button")).toBeVisible();
+});
+
+test("the Glass theme hides card outlines, persists, and can be switched off", async ({ page }) => {
+  await openDashboard(page);
+  const shell = page.locator(".dashboard-shell");
+  const account = page.getByRole("button", { name: "Ava konto menüü" });
+  const theme = page.getByRole("combobox", { name: "Teema" });
+  const stat = page.locator(".dashboard-stat-card").first();
+  await expect(stat).toHaveCSS("border-top-width", "0px");
+  await account.click();
+  await theme.selectOption("glass");
+  await expect(shell).toHaveAttribute("data-theme", "glass");
+  for (const selector of [
+    ".dashboard-stat-card",
+    ".dashboard-calendar-panel",
+    ".dashboard-compact-datepicker",
+    ".dashboard-agenda-panel",
+    ".dashboard-employee-filter",
+    ".smartqueue-scheduler",
+  ]) {
+    const card = page.locator(selector).first();
+    await expect(card).toHaveCSS("border-top-width", "0px");
+    await expect(card).toHaveCSS("background-image", /linear-gradient\(/);
+    await expect(card).not.toHaveCSS("box-shadow", "none");
+  }
+  await page.reload();
+  await expect(shell).toHaveAttribute("data-theme", "glass");
+  await expect(stat).toBeVisible();
+  await account.click();
+  await theme.selectOption("light");
+  await expect(stat).toHaveCSS("border-top-width", "0px");
+  await expect(stat).toHaveCSS("background-image", "none");
+});
+
+test("all themes hide card outlines and preserve calendar and employee filter lines", async ({ page }) => {
+  const workspace = makeWorkspace();
+  workspace.employees.push({ ...workspace.employees[0], id: "second-employee", name: "Kaisa Test" });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.clock.setFixedTime(new Date("2026-12-10T08:00:00.000Z"));
+  await openDashboard(page, workspace);
+
+  const shell = page.locator(".dashboard-shell");
+  const account = page.getByRole("button", { name: "Ava konto menüü" });
+  const theme = page.getByRole("combobox", { name: "Teema" });
+  const nav = page.getByRole("navigation");
+  const employeeFilter = page.getByRole("combobox", { name: "Filtreeri töötaja järgi" });
+  const hourLine = page.locator('.smartqueue-scheduler [class~="ck:border-border/20"]').first();
+  const transparent = "rgba(0, 0, 0, 0)";
+
+  for (const name of ["light", "dark", "ocean", "forest", "glass", "borderless"]) {
+    await account.click();
+    await theme.selectOption(name);
+    await account.click();
+    await expect(shell).toHaveAttribute("data-theme", name);
+    await expect(page.locator(".dashboard-topbar")).toHaveCSS("border-bottom-width", "0px");
+    for (const selector of [
+      ".dashboard-stat-card",
+      ".dashboard-calendar-panel",
+      ".dashboard-compact-datepicker",
+      ".dashboard-agenda-panel",
+      ".dashboard-employee-filter",
+      ".smartqueue-scheduler",
+    ]) {
+      await expect(page.locator(selector).first()).toHaveCSS("border-top-width", "0px");
+    }
+    await expect(employeeFilter).not.toHaveCSS("border-top-color", transparent);
+    await expect(hourLine).toHaveCSS("border-bottom-color", /\/ 0\.2\)$/);
+    const restingArrowFill = await page.locator(".today-button").evaluate((button) => getComputedStyle(button).backgroundColor);
+
+    await nav.getByRole("button", { name: "Broneeringud" }).click();
+    await expect(page.locator(".dashboard-bookings-panel")).toHaveCSS("border-top-width", "0px");
+    const period = page.locator(".dashboard-bookings-period");
+    await expect(period.getByRole("button", { name: /Naase praegusesse nädalasse/ })).toHaveCSS("border-top-width", "0px");
+    const arrows = period.getByRole("button", { name: /eelmine|järgmine/i });
+    for (const button of await arrows.all()) {
+      await expect(button).toHaveCSS("border-top-width", "0px");
+      await expect(button).toHaveCSS("background-color", restingArrowFill);
+    }
+    if (name === "forest") {
+      const arrow = arrows.last();
+      await arrow.hover();
+      await expect(arrow).toHaveCSS("background-color", "rgb(26, 81, 62)");
+      await expect(arrow).toHaveCSS("color", "rgb(255, 255, 255)");
+    }
+    await expect(employeeFilter).not.toHaveCSS("border-top-color", transparent);
+    const filterFill = await employeeFilter.evaluate((select) => getComputedStyle(select).backgroundColor);
+
+    await nav.getByRole("button", { name: "Saadavus" }).click();
+    await expect(page.locator(".availability-panel").first()).toHaveCSS("border-top-width", "0px");
+    await expect(page.locator(".availability-list-row").first()).toHaveCSS("border-top-width", "0px");
+    const schedule = page.locator(".employee-schedule-card").first();
+    await expect(schedule).toHaveCSS("border-top-width", "0px");
+    await schedule.locator("summary").click();
+    const day = schedule.locator(".availability-schedule-day").first();
+    await expect(day).toHaveCSS("border-bottom-width", "1px");
+    await expect(day).not.toHaveCSS("border-bottom-color", transparent);
+    await expect(schedule.locator("select")).toHaveCSS("background-color", filterFill);
+    await expect(schedule.getByRole("button", { name: "Kopeeri ajad" })).not.toHaveCSS("background-color", transparent);
+    await nav.getByRole("button", { name: "Kalender" }).click();
+  }
+  await page.reload();
+  await expect(shell).toHaveAttribute("data-theme", "borderless");
 });
 
 test("account menu shows account details, changes theme, and saves the profile name", async ({
@@ -1005,7 +1216,7 @@ test("account menu shows account details, changes theme, and saves the profile n
 
   await page.getByRole("button", { name: "Ava konto menüü" }).click();
   const menu = page.locator(".dashboard-account-popover");
-  await expect(menu.locator(".language-toggle")).toHaveCount(0);
+  await expect(menu.locator(".navbar-language-toggle")).toHaveCount(0);
   await expect(menu.getByText("Alex Admin")).toBeVisible();
   await expect(menu.getByText("alex.admin@example.com")).toBeVisible();
   for (const [theme, accent] of [
@@ -1018,6 +1229,18 @@ test("account menu shows account details, changes theme, and saves the profile n
     const miniCalendarTint = await page.locator(".dashboard-compact-datepicker")
       .evaluate((element) => getComputedStyle(element).backgroundColor);
     await expect(page.locator(".today-button")).toHaveCSS("background-color", miniCalendarTint);
+  }
+  const notificationTrigger = page.locator(".notification-trigger");
+  for (const theme of ["ocean", "forest", "dark"]) {
+    await menu.getByLabel("Teema").selectOption(theme);
+    await notificationTrigger.hover();
+    const { backgroundColor, color } = await notificationTrigger.evaluate((button) => {
+      const style = getComputedStyle(button);
+      return { backgroundColor: style.backgroundColor, color: style.color };
+    });
+    await languageToggle.hover();
+    await expect(languageToggle).toHaveCSS("background-color", backgroundColor);
+    await expect(languageToggle).toHaveCSS("color", color);
   }
   await menu.getByLabel("Teema").selectOption("dark");
   await expect(page.locator(".dashboard-shell")).toHaveAttribute(

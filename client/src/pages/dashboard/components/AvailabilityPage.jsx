@@ -643,25 +643,28 @@ export function AvailabilityPage(props) {
                       <div className="availability-schedule-copy">
                         <label>
                           <span>{t.copyHoursFrom}</span>
-                          <select
-                            value={copyFromEmployeeId}
-                            onChange={(event) =>
-                              setCopyFromEmployeeId(event.target.value)
-                            }
-                          >
-                            <option value="">{t.selectEmployee}</option>
-                            {employees
-                              .filter((other) => other.id !== employee.id)
-                              .map((other) => (
-                                <option key={other.id} value={other.id}>
-                                  {other.name}
-                                </option>
-                              ))}
-                          </select>
+                          <span className="dashboard-filter-control">
+                            <select
+                              value={copyFromEmployeeId}
+                              onChange={(event) =>
+                                setCopyFromEmployeeId(event.target.value)
+                              }
+                            >
+                              <option value="">{t.selectEmployee}</option>
+                              {employees
+                                .filter((other) => other.id !== employee.id)
+                                .map((other) => (
+                                  <option key={other.id} value={other.id}>
+                                    {other.name}
+                                  </option>
+                                ))}
+                            </select>
+                            <DashboardIcon name="chevronDown" />
+                          </span>
                         </label>
                         <button
                           type="button"
-                          className="secondary-button compact-action-button"
+                          className="primary-button compact-action-button"
                           disabled={!copyFromEmployeeId || saving}
                           onClick={() => {
                             const source = employees.find(

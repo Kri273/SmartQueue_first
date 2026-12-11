@@ -18,12 +18,10 @@
   font-size: 13px;
 }
 
-.public-page-settings-heading > a {
+.public-page-preview-link svg {
+  width: 16px;
+  height: 16px;
   flex: 0 0 auto;
-  color: #2663eb;
-  font-size: 13px;
-  font-weight: 700;
-  text-decoration: none;
 }
 
 .public-page-settings-grid {

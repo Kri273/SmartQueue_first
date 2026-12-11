@@ -1,6 +1,8 @@
 const iconPaths = {
   add: <path d="M12 5v14m-7-7h14" />,
   chevronDown: <path d="m6 9 6 6 6-6" />,
+  chevronLeft: <path d="m15 6-6 6 6 6" />,
+  chevronRight: <path d="m9 6 6 6-6 6" />,
   clock: (
     <>
       <circle cx="12" cy="12" r="9" />

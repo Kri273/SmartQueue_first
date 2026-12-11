@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { dashboardRequest } from "../../../services/authApi.js";
 import { getBusinessBrandStyles } from "../../../utils/businessBrand.js";
+import { setHoverOrigin } from "../../../utils/radialReveal.js";
+import { DashboardIcon } from "./DashboardIcon.jsx";
 import "../../../styles/public-page-settings.css";
 
 const copy = {
@@ -8,6 +10,7 @@ const copy = {
     title: "Kliendi broneerimisleht",
     description: "Muuda ettevõtte avaliku lehe tutvustust, pilte ja värve.",
     preview: "Ava lehe eelvaade",
+    opensInNewTab: "avaneb uuel vahelehel",
     appearance: "Välimus",
     details: "Ettevõtte info",
     heroWelcome: "Päise tervitustekst",
@@ -31,6 +34,7 @@ const copy = {
     title: "Customer booking page",
     description: "Customize your public page description, images, and colors.",
     preview: "Open page preview",
+    opensInNewTab: "opens in a new tab",
     appearance: "Appearance",
     details: "Business details",
     heroWelcome: "Hero welcome text",
@@ -128,8 +132,16 @@ export function PublicPageSettings({ business, canManage, language }) {
   return (
     <div className="public-page-settings">
       <header className="public-page-settings-heading">
-        <a href={publicUrl} target="_blank" rel="noreferrer">
-          {t.preview} <span aria-hidden="true">↗</span>
+        <a
+          className="dashboard-action-button public-page-preview-link radial-reveal"
+          href={publicUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          onPointerEnter={setHoverOrigin}
+        >
+          {t.preview}
+          <DashboardIcon name="externalLink" />
+          <span className="sr-only"> ({t.opensInNewTab})</span>
         </a>
       </header>
 

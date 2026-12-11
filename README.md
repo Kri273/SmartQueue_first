@@ -1,6 +1,6 @@
 # SmartQueue
 
-SmartQueue is an appointment booking app for service businesses. Customers book through a public business page, and the team manages appointments in a separate dashboard. The sign-in, registration, dashboard, and public pages support Estonian and English.
+SmartQueue is an appointment booking app for service businesses. Customers book through a public business page, and staff manage appointments, services, employees, and working hours in a dashboard. The interface supports Estonian and English.
 
 | Page | What you can do |
 | --- | --- |
@@ -10,44 +10,70 @@ SmartQueue is an appointment booking app for service businesses. Customers book 
 
 Employees can have multiple working intervals on the same day. The booking service calculates available starts at 15-minute intervals in the business time zone and checks that the full appointment fits around breaks, time off, and active bookings. The dashboard displays appointments in the device time zone. The server checks availability again before saving and returns HTTP `409` if the time is taken. A guest booking keeps the existing contact details when the email already belongs to a customer at that business.
 
-## Technology
+## Project layout
 
-- **Client:** React, Vite, Tailwind CSS, CalendarKit Pro, React DayPicker, date-fns, React Hook Form, and Zod
-- **API:** Node.js and Express
-- **Database:** PostgreSQL with Prisma
+- [`client/`](./client/) contains the React and Vite frontend, including the public booking flow, staff dashboard, and Playwright tests.
+- [`server/`](./server/) contains the Express API, Prisma schema and migrations, and server tests.
 
 ## Run locally on Windows
 
-Use Node.js 22.13 or later in the 22.x series, or Node.js 24.x, with npm. Start PostgreSQL, create a local database, and configure `DATABASE_URL` and `JWT_SECRET` in `server/.env`. The API listens on port `5101` by default. See the [database setup guide](./server/DATABASE_SETUP.md) for the environment variables and the checks to run before migrating a database with existing bookings.
+Use Git, PowerShell, Node.js 22.13+ in the 22.x series or Node.js 24.x with npm, and a running PostgreSQL 16+ instance with `btree_gist` available. The PostgreSQL user in `DATABASE_URL` must be able to create tables and install that extension in the app database. [PostgreSQL extension documentation](https://www.postgresql.org/docs/16/btree-gist.html)
 
-Open PowerShell in the project root and start the API.
+1. Clone the repository and open its root in PowerShell.
 
-```powershell
-Set-Location .\server
-npm.cmd ci
-npx.cmd prisma7 migrate deploy
-npx.cmd prisma7 generate
-npm.cmd run dev
-```
+   ```powershell
+   git clone https://github.com/Kri273/SmartQueue_first.git
+   Set-Location .\SmartQueue_first
+   ```
 
-Once the API is running, open the [database health endpoint](http://localhost:5101/api/health/database). The expected response is `{"database":"connected"}`.
+2. Create an empty local database named `smartqueue` in pgAdmin, or run this command if the PostgreSQL tools are on your `PATH`. Use the PostgreSQL user you plan to configure in the next step.
 
-Open a second PowerShell terminal in the project root and start the client.
+   ```powershell
+   createdb -h localhost -p 5432 -U postgres smartqueue
+   ```
 
-```powershell
-Set-Location .\client
-npm.cmd ci
-npm.cmd run dev
-```
+3. Configure the API in `server/.env`. The example generates a local JWT secret. Replace the database password placeholder in the file with the URL-encoded password for your PostgreSQL user. Adjust the host, port, user, or database name if you used different values.
 
-Leave both terminals running. Open the URL Vite prints, typically [localhost:5173](http://localhost:5173/). If the API uses a different address, set `VITE_API_BASE_URL` in `client/.env` to the corresponding URL ending in `/api`, then restart Vite.
+   ```powershell
+   Set-Location .\server
+   $smartQueueJwt = node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
+   @"
+   DATABASE_URL=postgresql://postgres:REPLACE_WITH_PASSWORD@localhost:5432/smartqueue
+   JWT_SECRET=$smartQueueJwt
+   PORT=5101
+   "@ | Set-Content -Encoding ascii .env
+   notepad .env
+   ```
 
-### Try a booking
+4. In the same terminal, install the server dependencies, apply the migrations, generate Prisma Client, and start the API. For a database that already contains bookings, review the [database setup guide](./server/DATABASE_SETUP.md) before applying migrations.
 
-1. Open `/register` to create a test business, or sign in at `/login` with an existing account.
-2. In **Availability**, add an active employee, set their working hours for the weekday you want to test, and assign an active service to them. Make the working interval long enough for the service.
-3. Open **Customer page** and select **Open page preview**. Choose **Book a time** and select the service, employee, date, and an available time.
-4. Submit the booking with a test customer's details. Check the confirmation, then return to **Bookings** in the dashboard and open the week that contains the appointment.
+   ```powershell
+   npm.cmd ci
+   npx.cmd prisma7 migrate deploy
+   npx.cmd prisma7 generate
+   npm.cmd run dev
+   ```
+
+   Open the [database health endpoint](http://localhost:5101/api/health/database). It should return `{"database":"connected"}`.
+
+5. In a second PowerShell terminal opened at the repository root, install the client dependencies and start Vite. Leave both terminals running.
+
+   ```powershell
+   Set-Location .\client
+   npm.cmd ci
+   npm.cmd run dev
+   ```
+
+   Open the URL Vite prints, typically [http://localhost:5173](http://localhost:5173/). The client defaults to `http://localhost:5101/api`. If you change the API port or host, set `VITE_API_BASE_URL` in `client/.env` to the corresponding URL ending in `/api` and restart Vite. For example, `VITE_API_BASE_URL=http://localhost:5102/api` points at an API on port `5102`.
+
+## Demo walkthrough
+
+1. Open [Register](http://localhost:5173/register) and create a business with a test address such as `owner@example.com` and a password of at least eight characters. You can switch the interface to English with the language button.
+2. In the dashboard, go to **Availability → Add employee**. Enter a name such as **Alex Demo** and save.
+3. Choose **Add service**, enter **Consultation**, set the duration to 30 minutes and the price to €25, select **Alex Demo** under the employee assignment, and save.
+4. Under **Working hours**, expand **Alex Demo**. Pick a weekday that occurs on a future date, edit its hours, add an interval such as **09:00–12:00**, and save.
+5. Go to **Customer page → Open page preview**. In the new tab, choose **Book a time**, select the service and employee, then choose a future date on the weekday you configured and one of the times. Enter a guest name and a test address such as `guest@example.com`, submit, and check the confirmation.
+6. Return to the dashboard's **Bookings** page, use the arrows to open the week of the appointment, and check the guest name, time, and status. Select **Booking details** to view the employee and contact information.
 
 ## Tests and build
 

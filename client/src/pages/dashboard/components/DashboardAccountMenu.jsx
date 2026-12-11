@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { translateError } from "../../../i18n/translations.js";
 import { dashboardRequest } from "../../../services/authApi.js";
 
-const themes = ["light", "dark", "ocean", "forest"];
+const themes = ["light", "dark", "ocean", "forest", "glass", "borderless"];
 
 export function DashboardAccountMenu({
   language,

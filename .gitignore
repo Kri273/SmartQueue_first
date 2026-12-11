@@ -34,6 +34,10 @@ client/blob-report
 # Local database backups
 *.backup
 *.dump
+*.pgdump
+*.sql.gz
+/backups/
+/database-dumps/
 
 # Local documentation
 /docs/TEHNILINE_ULLEVAADE.md
