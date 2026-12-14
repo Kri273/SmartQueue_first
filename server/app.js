@@ -26,8 +26,10 @@ app.use((error, req, res, next) => {
 });
 
 if (require.main === module) {
+  const { startBookingRetention } = require("./src/services/bookingRetention");
   const server = app.listen(port, () => {
     console.log(`SmartQueue server running on port ${server.address().port}`);
+    server.once("close", startBookingRetention());
   });
 }
 

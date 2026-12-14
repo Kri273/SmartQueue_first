@@ -146,6 +146,27 @@ async function openDashboard(page, workspace = makeWorkspace()) {
   await expect(page.locator(".dashboard-calendar-toolbar")).toBeVisible();
 }
 
+test("the dashboard keeps a booking visible after its customer details expire", async ({ page }) => {
+  const workspace = makeWorkspace();
+  const booking = workspace.bookings[0];
+  Object.assign(booking, {
+    customer: null,
+    customerName: null,
+    startAt: "2026-12-03T09:00:00.000Z",
+    endAt: "2026-12-03T09:30:00.000Z",
+    status: "COMPLETED",
+  });
+  await page.clock.setFixedTime(new Date("2026-12-03T08:00:00.000Z"));
+  await openDashboard(page, workspace);
+  const label = "Kliendi andmed eemaldatud";
+  await expect(page.locator('[data-ck-event-id="booking-test"]')).toContainText(label);
+  await page.getByRole("button", { name: "Broneeringud", exact: true }).click();
+  const row = page.getByRole("row", { name: new RegExp(label) });
+  await expect(row).toContainText("Consultation");
+  await row.getByRole("button", { name: "Broneeringu üksikasjad" }).click();
+  await expect(page.getByRole("dialog", { name: "Broneeringu üksikasjad" })).toContainText(label);
+});
+
 test("calendar shows customers, filters staff, and opens booking contact details", async ({
   page,
 }) => {

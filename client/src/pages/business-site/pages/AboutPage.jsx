@@ -19,7 +19,7 @@ export function AboutPage({ business, employees, slug, t }) {
       </div>
 
       <div className="business-about-grid">
-        <section className="business-contact-card">
+        <section className="business-contact-card" id="business-contact">
           <div className="business-section-heading">
             <h2>{t.contact}</h2>
           </div>

@@ -141,7 +141,7 @@ export function DashboardNotifications({
                       {" · "}
                       {getTimeLabel(booking.startAt, timezone, language)}
                     </span>
-                    <strong>{getBookingCustomerName(booking)}</strong>
+                    <strong>{getBookingCustomerName(booking, t.customerDetailsRemoved)}</strong>
                     <span>
                       {booking.serviceName} · {booking.employee.name}
                     </span>

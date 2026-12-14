@@ -75,6 +75,10 @@ Use Git, PowerShell, Node.js 22.13+ in the 22.x series or Node.js 24.x with npm,
 5. Go to **Customer page → Open page preview**. In the new tab, choose **Book a time**, select the service and employee, then choose a future date on the weekday you configured and one of the times. Enter a guest name and a test address such as `guest@example.com`, submit, and check the confirmation.
 6. Return to the dashboard's **Bookings** page, use the arrows to open the week of the appointment, and check the guest name, time, and status. Select **Booking details** to view the employee and contact information.
 
+## Booking data retention
+
+After the retention migration is applied, the API removes identifying details from bookings once their scheduled end is at least 90 days old. Cleanup runs at startup and hourly while the API is running. It keeps the booking time, service, and status for reporting and retains a customer's contact profile while it is linked to a newer booking, a user account, or a waitlist entry. The public booking form explains the policy. Provide business contact details under **Customer page** so customers can reach you about privacy requests.
+
 ## Tests and build
 
 Run the client commands from `client/` in PowerShell. Install Chromium once before running the browser tests.

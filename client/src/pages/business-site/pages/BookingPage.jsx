@@ -482,6 +482,19 @@ export function BookingPage({
                   <span>{t.phone} <small>({t.optional})</small></span>
                   <input autoComplete="tel" type="tel" {...bookingForm.register("customerPhone")} />
                 </label>
+                <aside className="business-booking-privacy" aria-labelledby="booking-privacy-title">
+                  <h3 id="booking-privacy-title">{t.privacyTitle}</h3>
+                  <p>{t.privacyPurpose(business.name)}</p>
+                  <p>{t.privacyRetention}</p>
+                  <details>
+                    <summary>{t.privacyMore}</summary>
+                    <p>{t.privacyBasis}</p>
+                    <p>{t.privacyRights}</p>
+                    <a href={`/business/${encodeURIComponent(slug)}/about#business-contact`}>
+                      {t.privacyContact}
+                    </a>
+                  </details>
+                </aside>
                 {bookingError && <p className="business-form-error" role="alert">{bookingError}</p>}
                 <div className="business-booking-navigation">
                   <button className="business-back-button" disabled={saving} onClick={goBack} type="button">

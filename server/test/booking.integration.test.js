@@ -13,6 +13,7 @@ test("booking and auth API against PostgreSQL", { skip: !databaseUrl }, async (t
   process.env.DB_PORT = "1";
   const app = require("../app");
   const prisma = require("../src/utils/prisma");
+  const { removeExpiredBookingData } = require("../src/services/bookingRetention");
 
   const server = app.listen(0, "127.0.0.1");
   t.after(async () => {
@@ -441,5 +442,64 @@ test("booking and auth API against PostgreSQL", { skip: !databaseUrl }, async (t
     assert.deepEqual(await request(`${path}?${query}`), { status: 200, body: { date: null } });
     query.set("date", "2026-02-30");
     assert.equal((await request(`${path}?${query}`)).status, 400);
+  });
+
+  await t.test("retention removes old guest details, preserves reporting and keeps newer bookings linked", async () => {
+    const now = new Date();
+    const cutoff = now.getTime() - 90 * 24 * 60 * 60 * 1000;
+    const repeatGuest = await prisma.customer.create({
+      data: { businessId: business.id, name: "Repeat Guest", email: `repeat-${runId}@example.com`, phone: "555-0101" },
+    });
+    const formerGuest = await prisma.customer.create({
+      data: { businessId: business.id, name: "Former Guest", email: `former-${runId}@example.com` },
+    });
+    const createBooking = (customer, end, status) => prisma.booking.create({
+      data: {
+        businessId: business.id,
+        employeeId: employee.id,
+        serviceId: service.id,
+        customerId: customer.id,
+        customerName: customer.name,
+        customerNotes: "Customer phone written in notes",
+        internalNotes: "Contact this guest",
+        serviceName: service.name,
+        price: service.price,
+        durationMinutes: service.durationMinutes,
+        status,
+        startAt: new Date(end - service.durationMinutes * 60 * 1000),
+        endAt: new Date(end),
+      },
+    });
+    const expired = await createBooking(repeatGuest, cutoff, "COMPLETED");
+    const oldCancellation = await createBooking(formerGuest, cutoff - 60 * 60 * 1000, "CANCELLED");
+    const justInsideRetention = await createBooking(repeatGuest, cutoff + 1, "COMPLETED");
+    const upcoming = await createBooking(repeatGuest, now.getTime() + 30 * 24 * 60 * 60 * 1000, "CONFIRMED");
+    await prisma.notification.create({
+      data: { bookingId: expired.id, type: "BOOKING_CONFIRMATION", recipientEmail: repeatGuest.email },
+    });
+
+    assert.ok(await removeExpiredBookingData(now) >= 2);
+    for (const original of [expired, oldCancellation]) {
+      const saved = await prisma.booking.findUniqueOrThrow({ where: { id: original.id }, include: { customer: true } });
+      assert.equal(saved.customer, null);
+      assert.equal(saved.customerName, null);
+      assert.equal(saved.customerNotes, null);
+      assert.equal(saved.internalNotes, null);
+      assert.equal(saved.status, original.status);
+      assert.equal(saved.serviceName, original.serviceName);
+      assert.equal(saved.durationMinutes, original.durationMinutes);
+      assert.deepEqual(saved.startAt, original.startAt);
+      assert.deepEqual(saved.endAt, original.endAt);
+      assert.deepEqual(saved.price, original.price);
+    }
+    assert.equal(await prisma.notification.count({ where: { bookingId: expired.id } }), 0);
+    assert.equal(await prisma.customer.findUnique({ where: { id: formerGuest.id } }), null);
+    for (const booking of [justInsideRetention, upcoming]) {
+      const saved = await prisma.booking.findUniqueOrThrow({ where: { id: booking.id }, include: { customer: true } });
+      assert.equal(saved.customerName, repeatGuest.name);
+      assert.equal(saved.customer.email, repeatGuest.email);
+      assert.equal(saved.customer.phone, repeatGuest.phone);
+    }
+    assert.equal(await removeExpiredBookingData(now), 0);
   });
 });

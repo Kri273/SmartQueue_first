@@ -140,8 +140,8 @@ export function BookingsPage(props) {
                   </span>
                 </td>
                 <td>
-                  <strong>{getBookingCustomerName(booking)}</strong>
-                  <span>{booking.customer.email}</span>
+                  <strong>{getBookingCustomerName(booking, t.customerDetailsRemoved)}</strong>
+                  {booking.customer?.email && <span>{booking.customer.email}</span>}
                 </td>
                 <td>{booking.serviceName}</td>
                 <td>{booking.employee.name}</td>

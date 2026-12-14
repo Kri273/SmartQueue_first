@@ -949,8 +949,8 @@ function CalendarDashboard() {
             booking.status !== "CANCELLED" &&
             (employeeFilter === "all" || booking.employeeId === employeeFilter),
         )
-        .map(toCalendarEvent),
-    [bookings, employeeFilter],
+        .map((booking, index) => toCalendarEvent(booking, index, t.customerDetailsRemoved)),
+    [bookings, employeeFilter, t.customerDetailsRemoved],
   );
   const onCalendarEventClick = (event) => {
     setSelectedBooking(

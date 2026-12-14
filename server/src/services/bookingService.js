@@ -245,21 +245,26 @@ async function createBooking(business, input, { isPublic = false } = {}) {
       email: customerEmail,
       phone: customerPhone || null,
     };
-    const selectCustomerId = { id: true };
-    let customer;
-    if (isPublic) {
-      // The unique key lets concurrent guest bookings reuse the same customer.
+    await tx.customer.createMany({ data: newCustomer, skipDuplicates: true });
+    // Keep an existing profile available until the booking is linked to it.
+    let [customer] = await tx.$queryRaw`
+      SELECT id FROM customers
+      WHERE business_id = ${business.id}::uuid AND email = ${customerEmail}
+      FOR KEY SHARE
+    `;
+    if (!customer) {
+      // Cleanup removed the previous profile before the lock was acquired.
       await tx.customer.createMany({ data: newCustomer, skipDuplicates: true });
-      customer = await tx.customer.findUniqueOrThrow({ where, select: selectCustomerId });
-    } else {
-      customer = await tx.customer.upsert({
-        where,
-        create: newCustomer,
-        update: {
+      customer = await tx.customer.findUniqueOrThrow({ where, select: { id: true } });
+    }
+    if (!isPublic) {
+      await tx.customer.update({
+        where: { id: customer.id },
+        data: {
           name: customerName,
           ...(customerPhone ? { phone: customerPhone } : {}),
         },
-        select: selectCustomerId,
+        select: { id: true },
       });
     }
 

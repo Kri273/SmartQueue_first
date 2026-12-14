@@ -969,6 +969,38 @@
   outline: 3px solid color-mix(in srgb, var(--business-accent) 15%, transparent);
 }
 
+.business-booking-privacy {
+  padding: 14px;
+  border: 1px solid var(--business-border);
+  border-radius: 8px;
+  color: var(--business-muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.business-booking-privacy h3,
+.business-booking-privacy summary {
+  color: var(--business-ink);
+  font-size: inherit;
+  font-weight: 700;
+}
+
+.business-booking-privacy summary {
+  cursor: pointer;
+}
+
+.business-booking-privacy p {
+  margin-block: 6px;
+}
+
+.business-booking-privacy a {
+  text-decoration: underline;
+}
+
+#business-contact {
+  scroll-margin-top: 6rem;
+}
+
 .business-form-error {
   margin: 2px 0;
   color: #ba3030;

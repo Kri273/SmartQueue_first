@@ -359,9 +359,9 @@ export function BookingDetailsDialog(props) {
           <div>
             <dt>{t.customerDetails}</dt>
             <dd>
-              {getBookingCustomerName(selectedBooking)}
-              <small>{selectedBooking.customer.email}</small>
-              {selectedBooking.customer.phone && <small>{selectedBooking.customer.phone}</small>}
+              {getBookingCustomerName(selectedBooking, t.customerDetailsRemoved)}
+              {selectedBooking.customer?.email && <small>{selectedBooking.customer.email}</small>}
+              {selectedBooking.customer?.phone && <small>{selectedBooking.customer.phone}</small>}
             </dd>
           </div>
           <div>

@@ -261,6 +261,12 @@ test("the mobile wizard prioritizes the current step, finds the next date and ke
   await expect(page.getByRole("heading", { name: "Monday 4 January" })).toBeVisible();
   await page.getByRole("button", { name: "12:00", exact: true }).click();
   await nextStep.click();
+  const privacy = page.getByRole("complementary", { name: "Booking privacy notice" });
+  await expect(privacy).toContainText(/90 days after its scheduled end/);
+  await privacy.getByText("More about your privacy rights").click();
+  await expect(privacy.getByRole("link", { name: "Business contact details" })).toHaveAttribute(
+    "href", "/business/demo-shop/about#business-contact",
+  );
   const name = page.getByLabel("Your name");
   const email = page.getByLabel("Email address");
   const phone = page.getByLabel("Phone (optional)");
@@ -350,6 +356,7 @@ test("public booking selects a service, employee, available time, and confirms",
   await page.getByRole("button", { name: /\d{2}:\d{2}/ }).click();
   await page.getByRole("button", { name: "Jätka" }).click();
 
+  await expect(page.getByRole("complementary", { name: "Broneeringu andmekaitseteave" })).toContainText("90 päeva");
   await page.getByLabel("Sinu nimi").fill("Test Customer");
   await page.getByLabel("E-posti aadress").fill(customerEmail);
   await serviceStep.click();

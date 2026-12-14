@@ -97,7 +97,7 @@ export function CalendarOverview(props) {
               )
             : "—"
         }
-        detail={upcomingBooking ? getBookingCustomerName(upcomingBooking) : t.noNextBooking}
+        detail={upcomingBooking ? getBookingCustomerName(upcomingBooking, t.customerDetailsRemoved) : t.noNextBooking}
         valueClassName="dashboard-stat-time"
       />
     </section>
@@ -130,7 +130,7 @@ export function CalendarOverview(props) {
                         }}
                       />
                       <span className="agenda-details">
-                        <strong>{getBookingCustomerName(booking)}</strong>
+                        <strong>{getBookingCustomerName(booking, t.customerDetailsRemoved)}</strong>
                         <small>
                           {booking.serviceName} · {booking.durationMinutes} {t.minutes}
                         </small>
