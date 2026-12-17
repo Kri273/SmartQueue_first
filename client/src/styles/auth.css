@@ -147,6 +147,45 @@
   box-shadow: 0 0 0 3px rgb(37 99 235 / 16%);
 }
 
+.auth-password-control {
+  position: relative;
+}
+
+.auth-password-control .auth-field-input {
+  padding-inline-end: 3.125rem;
+}
+
+.auth-password-control .auth-field-input::-ms-reveal {
+  display: none;
+}
+
+.auth-password-toggle {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: 2px;
+  display: grid;
+  width: 44px;
+  height: 44px;
+  margin-block: auto;
+  padding: 0;
+  place-items: center;
+  border: 0;
+  border-radius: 0.4rem;
+  color: #53647d;
+  background: transparent;
+  cursor: pointer;
+}
+
+.auth-password-toggle:hover:not(:disabled) {
+  color: var(--auth-brand-blue);
+  background: var(--auth-brand-tint);
+}
+
+.auth-password-toggle svg {
+  width: 20px;
+  height: 20px;
+}
+
 .auth-submit {
   --reveal-fill: var(--auth-brand-hover);
   min-height: 2.9rem;
@@ -164,7 +203,8 @@
 
 .auth-submit:focus-visible,
 .auth-mode-link:focus-visible,
-.auth-language-toggle:focus-visible {
+.auth-language-toggle:focus-visible,
+.auth-password-toggle:focus-visible {
   outline: 3px solid rgb(37 99 235 / 35%);
   outline-offset: 2px;
 }
