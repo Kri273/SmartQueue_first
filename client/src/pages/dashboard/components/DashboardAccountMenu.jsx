@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { translateError } from "../../../i18n/translations.js";
 import { dashboardRequest } from "../../../services/authApi.js";
-
-const themes = ["light", "dark", "ocean", "forest", "glass", "borderless"];
+import { DashboardIcon } from "./DashboardIcon.jsx";
 
 export function DashboardAccountMenu({
+  business,
+  canManage,
+  onBusinessUpdated,
   language,
   onProfileUpdated,
   onSignOut,
@@ -17,11 +19,21 @@ export function DashboardAccountMenu({
   const [isOpen, setIsOpen] = useState(false);
   const [isEditing, setIsEditing] = useState(false);
   const [name, setName] = useState(user?.name ?? "");
+  const [businessName, setBusinessName] = useState("");
   const [error, setError] = useState("");
   const [isSaving, setIsSaving] = useState(false);
   const menuRef = useRef(null);
-  const initial =
-    (user?.name?.trim()?.[0] ?? user?.email?.trim()?.[0] ?? "S").toLocaleUpperCase();
+  const [initial] = user?.name?.trim() || user?.email?.trim() || "";
+  const avatar = initial ? initial.toLocaleUpperCase() : (
+    <DashboardIcon name="user" className="dashboard-avatar-icon" />
+  );
+  const themeLabels = {
+    light: t.themeLight,
+    dark: t.themeDark,
+    ocean: t.themeOcean,
+    forest: t.themeForest,
+    glass: t.themeGlass,
+  };
 
   useEffect(() => {
     const handlePointerDown = (event) => {
@@ -41,16 +53,31 @@ export function DashboardAccountMenu({
     };
   }, []);
 
+  const profileChanged = name.trim() !== (user?.name ?? "").trim();
+  const businessChanged = business && canManage && businessName.trim() !== business.name.trim();
+
   const saveProfile = async (event) => {
     event.preventDefault();
     setError("");
     setIsSaving(true);
     try {
-      const result = await dashboardRequest("/dashboard/profile", {
-        method: "PATCH",
-        body: { name },
-      });
-      onProfileUpdated(result.user);
+      if (profileChanged) {
+        const result = await dashboardRequest("/dashboard/profile", {
+          method: "PATCH",
+          body: { name: name.trim() },
+        });
+        onProfileUpdated(result.user);
+      }
+
+      if (businessChanged) {
+        const result = await dashboardRequest("/dashboard/business", {
+          method: "PATCH",
+          body: { businessId: business.id, name: businessName.trim() },
+        });
+        setBusinessName(result.business.name);
+        onBusinessUpdated();
+      }
+
       setIsEditing(false);
     } catch (saveError) {
       setError(translateError(saveError, language));
@@ -68,13 +95,13 @@ export function DashboardAccountMenu({
         aria-expanded={isOpen}
         onClick={() => setIsOpen((open) => !open)}
       >
-        {initial}
+        {avatar}
       </button>
       {isOpen && (
         <section className="dashboard-account-popover" aria-label={t.account}>
           <div className="dashboard-account-identity">
             <span className="dashboard-account-popover-avatar" aria-hidden="true">
-              {initial}
+              {avatar}
             </span>
             <span>
               <strong>{user?.name || t.account}</strong>
@@ -82,38 +109,49 @@ export function DashboardAccountMenu({
               <small>{roleLabel}</small>
             </span>
           </div>
-          <button
-            type="button"
-            className="dashboard-account-menu-item"
-            onClick={() => {
-              setName(user?.name ?? "");
-              setError("");
-              setIsEditing(true);
-            }}
-          >
-            {t.editProfile}
-          </button>
-          <label className="dashboard-theme-control">
-            <span>{t.theme}</span>
-            <select
-              value={theme}
-              onChange={(event) => setTheme(event.target.value)}
-              aria-label={t.theme}
+          <div className="dashboard-account-actions">
+            <button
+              type="button"
+              className="dashboard-account-menu-item"
+              onClick={() => {
+                setName(user?.name ?? "");
+                setBusinessName(business?.name ?? "");
+                setError("");
+                setIsEditing(true);
+              }}
             >
-              {themes.map((value) => (
-                <option key={value} value={value}>
-                  {t[`theme${value[0].toUpperCase()}${value.slice(1)}`]}
-                </option>
-              ))}
-            </select>
-          </label>
+              <DashboardIcon name="settings" />
+              <span>{t.editProfile}</span>
+              <span className="dashboard-account-menu-trailing" aria-hidden="true">
+                <DashboardIcon name="chevronRight" />
+              </span>
+            </button>
+            <label className="dashboard-account-menu-item dashboard-theme-control">
+              <DashboardIcon name="theme" />
+              <span>{t.theme}</span>
+              <span className="dashboard-account-menu-trailing" aria-hidden="true">
+                {themeLabels[theme]}
+                <DashboardIcon name="chevronDown" />
+              </span>
+              <select
+                value={theme}
+                onChange={(event) => setTheme(event.target.value)}
+                aria-label={t.theme}
+              >
+                {Object.entries(themeLabels).map(([value, label]) => (
+                  <option key={value} value={value}>{label}</option>
+                ))}
+              </select>
+            </label>
+          </div>
           <div className="dashboard-account-popover-footer">
             <button
               type="button"
               className="signout-button"
               onClick={onSignOut}
             >
-              {t.signOut}
+              <DashboardIcon name="signOut" />
+              <span>{t.signOut}</span>
             </button>
           </div>
         </section>
@@ -151,7 +189,7 @@ export function DashboardAccountMenu({
                 <input
                   autoComplete="name"
                   maxLength={160}
-                  required
+                  required={profileChanged}
                   value={name}
                   onChange={(event) => setName(event.target.value)}
                 />
@@ -160,6 +198,18 @@ export function DashboardAccountMenu({
                 <span>{t.accountEmail}</span>
                 <input type="email" value={user?.email ?? ""} readOnly />
               </label>
+
+              {business && canManage && (
+                <label>
+                  <span>{t.businessName}</span>
+                  <input
+                    value={businessName}
+                    onChange={(event) => setBusinessName(event.target.value)}
+                    maxLength={160}
+                    required
+                  />
+                </label>
+              )}
               {error && (
                 <div className="dashboard-alert is-error" role="alert">
                   {error}
@@ -176,7 +226,12 @@ export function DashboardAccountMenu({
                 <button
                   type="submit"
                   className="primary-button"
-                  disabled={isSaving || !name.trim()}
+                  disabled={
+                    isSaving ||
+                    (profileChanged && !name.trim()) ||
+                    (business && canManage && !businessName.trim()) ||
+                    (!profileChanged && !businessChanged)
+                  }
                 >
                   {isSaving ? t.saving : t.saveChanges}
                 </button>
