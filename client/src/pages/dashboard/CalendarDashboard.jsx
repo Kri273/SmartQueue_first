@@ -277,7 +277,7 @@ function CalendarDashboard() {
   const t = translations[language];
   const [theme, setTheme] = useState(() => {
     const savedTheme = window.localStorage.getItem("smartQueueTheme");
-    return ["light", "dark", "ocean", "forest", "glass", "borderless"].includes(savedTheme)
+    return ["light", "dark", "ocean", "forest", "glass"].includes(savedTheme)
       ? savedTheme
       : "light";
   });
@@ -1078,6 +1078,9 @@ function CalendarDashboard() {
               {language === "et" ? "EN" : "ET"}
             </button>
             <DashboardAccountMenu
+              business={business}
+              canManage={canManage}
+              onBusinessUpdated={refreshWorkspace}
               language={language}
               onProfileUpdated={updateProfile}
               onSignOut={signOut}
