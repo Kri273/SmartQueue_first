@@ -94,7 +94,7 @@ async function getBusinessPage(req, res) {
 
 async function getAvailability(req, res) {
   try {
-    const query = readAvailabilityQuery(req.query);
+    const query = readAvailabilityQuery(req.query, { allowAutoAssignment: true });
     const business = await findBookingBusiness(req.params.slug);
     if (!business) return res.status(404).json(businessNotFound);
 
@@ -107,7 +107,7 @@ async function getAvailability(req, res) {
 
 async function getNextAvailableDate(req, res) {
   try {
-    const query = readAvailabilityQuery(req.query);
+    const query = readAvailabilityQuery(req.query, { allowAutoAssignment: true });
     const business = await findBookingBusiness(req.params.slug);
     if (!business) return res.status(404).json(businessNotFound);
 

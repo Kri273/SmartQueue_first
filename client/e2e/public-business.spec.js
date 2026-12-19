@@ -144,7 +144,7 @@ test("changing the booking date keeps the scrolled page steady while times updat
   });
 
   await page.goto("/business/demo-shop/book?service=service-one");
-  await page.getByRole("button", { name: /Mari Kas/ }).click();
+  await page.getByRole("button", { name: "Mari Kas", exact: true }).click();
   await page.getByRole("button", { name: "Continue", exact: true }).click();
   const timeButtons = page.getByRole("button", { name: /^\d{2}:\d{2}$/ });
   await expect(timeButtons).toHaveCount(20);
@@ -192,7 +192,7 @@ test("public booking returns to the available times when the selected slot is ta
   });
 
   await page.goto("/business/demo-shop/book?service=service-one");
-  await page.getByRole("button", { name: /Mari Kas/ }).click();
+  await page.getByRole("button", { name: "Mari Kas", exact: true }).click();
   await page.getByRole("button", { name: "Jätka" }).click();
   const timeButtons = page.getByRole("button", { name: /^\d{2}:\d{2}$/ });
   await expect(timeButtons).toHaveCount(1);
@@ -234,9 +234,18 @@ test("the mobile wizard prioritizes the current step, finds the next date and ke
 
   await page.goto("/business/demo-shop/services");
   await page.getByRole("main").getByRole("link", { name: "Book a time" }).click();
-  const specialist = page.getByRole("button", { name: /Mari Kas/ });
+  const specialist = page.getByRole("button", { name: "Mari Kas", exact: true });
   const nextStep = page.getByRole("button", { name: "Continue", exact: true });
+  const specialistInfo = page.getByRole("button", { name: "About Mari Kas" });
+  const description = page.getByRole("region", { name: "About Mari Kas" });
+  await specialistInfo.click();
+  await expect(description).toBeVisible();
+  const infoBounds = await description.boundingBox();
+  expect(infoBounds.x).toBeGreaterThanOrEqual(0);
+  expect(infoBounds.x + infoBounds.width).toBeLessThanOrEqual(320);
+  await expect(nextStep).toBeDisabled();
   await specialist.click();
+  await expect(description).toBeHidden();
   await nextStep.click();
 
   const dateStep = page.getByRole("heading", { name: "Choose a date and time" });
@@ -344,8 +353,21 @@ test("public booking selects a service, employee, available time, and confirms",
     "src",
     employee.profileImageUrl,
   );
-  await expect(page.getByText(employee.description)).toBeVisible();
-  await page.getByRole("button", { name: /Mari Kas/ }).click();
+  const specialist = page.getByRole("button", { name: "Mari Kas", exact: true });
+  const specialistInfo = page.getByRole("button", { name: "Spetsialisti Mari Kas tutvustus" });
+  const description = page.getByText(employee.description, { exact: true });
+  const continueButton = page.getByRole("button", { name: "Jätka", exact: true });
+  const continueBefore = await continueButton.boundingBox();
+  await expect(description).toBeHidden();
+  await specialistInfo.press("Enter");
+  await expect(description).toBeVisible();
+  await expect(specialistInfo).toHaveAttribute("aria-expanded", "true");
+  await expect(specialist).toHaveAttribute("aria-pressed", "false");
+  expect(await continueButton.boundingBox()).toEqual(continueBefore);
+  await page.keyboard.press("Escape");
+  await expect(description).toBeHidden();
+  await expect(specialistInfo).toBeFocused();
+  await specialist.click();
   await dateStep.click();
 
   await expect(page.getByRole("heading", { name: "Vali kuupäev ja kellaaeg" })).toBeVisible();

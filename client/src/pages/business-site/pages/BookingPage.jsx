@@ -14,6 +14,7 @@ import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { EmployeePortrait } from "../components/EmployeePortrait.jsx";
 import { NextAvailableDateButton } from "../components/NextAvailableDateButton.jsx";
+import { SpecialistInfo } from "../components/SpecialistInfo.jsx";
 import { useBookingStep } from "../hooks/useBookingStep.js";
 import { useMediaQuery } from "../../../hooks/useMediaQuery.js";
 import { publicRequest } from "../../../services/publicApi.js";
@@ -78,7 +79,11 @@ export function BookingPage({
         ),
       )
     : [];
-  const employeeCanBook = availableEmployees.some((item) => item.id === selectedEmployeeId);
+  const isAutomatic = selectedEmployeeId === "auto";
+  const employeeCanBook = isAutomatic ? availableEmployees.length > 0 : availableEmployees.some((item) => item.id === selectedEmployeeId);
+  const employeeSelection = useMemo(
+    () => (isAutomatic ? { assignment: "auto" } : { employeeId: selectedEmployeeId }),[isAutomatic, selectedEmployeeId],
+  );
   const lastReadyStep = !service ? 0 : !employeeCanBook ? 1 : !selectedSlot ? 2 : 3;
   const booking = confirmation?.booking;
   const step = booking ? 4 : Math.min(historyStep, lastReadyStep);
@@ -114,10 +119,10 @@ export function BookingPage({
   }, [step]);
 
   useEffect(() => {
-    if (step !== 2 || !service || !employee) return undefined;
+    if (step !== 2 || !service || !employeeCanBook) return undefined;
     const controller = new AbortController();
     const query = new URLSearchParams({
-      employeeId: employee.id,
+      ...employeeSelection,
       serviceId: service.id,
       date: format(selectedDate, "yyyy-MM-dd"),
     });
@@ -149,7 +154,8 @@ export function BookingPage({
 
     return () => controller.abort();
   }, [
-    employee,
+    employeeCanBook,
+    employeeSelection,
     selectedDate,
     service,
     slug,
@@ -163,7 +169,7 @@ export function BookingPage({
   }, [selectedDate]);
 
   const submitBooking = bookingForm.handleSubmit(async (values) => {
-    if (!selectedSlot || !service || !employee) return;
+    if (!selectedSlot || !service || !employeeCanBook) return;
     setSaving(true);
     setBookingError("");
     try {
@@ -176,7 +182,7 @@ export function BookingPage({
             customerEmail: values.customerEmail,
             customerPhone: values.customerPhone,
             serviceId: service.id,
-            employeeId: employee.id,
+            ...employeeSelection,
             startAt: selectedSlot.startAt,
           },
         },
@@ -208,6 +214,15 @@ export function BookingPage({
       setSlots([]);
     }
     advanceTo(1);
+  }
+
+  function chooseEmployee(choice) {
+    if (selectedEmployeeId === choice) return;
+
+    setSelectedEmployeeId(choice);
+    setSelectedSlot(null);
+    setSlots([]);
+    setAvailabilityError("");
   }
 
   function chooseDate(date) {
@@ -318,30 +333,35 @@ export function BookingPage({
             <section>
               <h2 ref={stepHeading} tabIndex={-1}>{t.chooseEmployee}</h2>
               <div className="business-employee-options">
-                {availableEmployees.map((item) => (
+                {availableEmployees.length > 0 && (
                   <button
-                    className={
-                      selectedEmployeeId === item.id
-                        ? "business-employee-option is-selected"
-                        : "business-employee-option"
-                    }
-                    key={item.id}
-                    aria-pressed={selectedEmployeeId === item.id}
-                    onClick={() => {
-                      if (selectedEmployeeId === item.id) return;
-                      setSelectedEmployeeId(item.id);
-                      setSelectedSlot(null);
-                      setSlots([]);
-                      setAvailabilityError("");
-                    }}
+                    aria-pressed={isAutomatic}
+                    className={isAutomatic ? "business-employee-option is-selected" : "business-employee-option"}
+                    onClick={() => chooseEmployee("auto")}
                     type="button"
                   >
-                    <EmployeePortrait employee={item} decorative />
-                    <span>{item.name}</span>
-                    {item.description && <small>{item.description}</small>}
-                    {selectedEmployeeId === item.id && <span aria-hidden="true">✓</span>}
+                    {t.anyAvailableEmployee}
                   </button>
-                ))}
+                )}
+                {availableEmployees.map((item) => {
+                  const selected = selectedEmployeeId === item.id;
+                  return (
+                    <div className={`business-employee-option business-specialist-card${selected ? " is-selected" : ""}`} key={item.id}>
+                      <button
+                        aria-pressed={selected}
+                        className="business-specialist-select"
+                        onClick={() => chooseEmployee(item.id)}
+                        type="button"
+                      >
+                        <EmployeePortrait employee={item} decorative />
+                        <span className="business-specialist-name">{item.name}</span>
+                      </button>
+                      {item.description?.trim() && (
+                        <SpecialistInfo description={item.description} label={t.aboutSpecialist(item.name)} />
+                      )}
+                    </div>
+                  );
+                })}
               </div>
               {!availableEmployees.length && <p className="business-empty-state">{t.noEmployees}</p>}
             </section>
@@ -444,7 +464,7 @@ export function BookingPage({
                       <NextAvailableDateButton
                         key={format(selectedDate, "yyyy-MM-dd")}
                         slug={slug}
-                        employeeId={selectedEmployeeId}
+                        employeeSelection={employeeSelection}
                         serviceId={selectedServiceId}
                         date={format(selectedDate, "yyyy-MM-dd")}
                         onSelectDate={(date) => {
@@ -514,7 +534,7 @@ export function BookingPage({
               <button
                 className="business-button"
                 disabled={
-                  (step === 1 && !selectedEmployeeId) ||
+                  (step === 1 && !employeeCanBook) ||
                   (step === 2 && (!selectedSlot || availabilityLoading))
                 }
                 onClick={continueToNextStep}
@@ -544,7 +564,12 @@ export function BookingPage({
             <div className="business-booking-summary-content">
               <h2>{t.appointmentSummary}</h2>
               <p><span>{t.service}</span><strong>{service.name}</strong></p>
-              {employee && <p><span>{t.employee}</span><strong>{employee.name}</strong></p>}
+              {employeeCanBook && (
+                <p>
+                  <span>{t.employee}</span>
+                  <strong>{isAutomatic ? t.anyAvailableEmployee : employee?.name}</strong>
+                </p>
+              )}
               {step >= 2 && <p><span>{t.date}</span><strong>{getDateLabel(selectedDate, language)}</strong></p>}
               {selectedSlot && <p><span>{t.time}</span><strong>{getTimeLabel(selectedSlot.startAt, business.timezone, language)}</strong></p>}
               <div className="business-summary-price">
