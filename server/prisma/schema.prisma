@@ -25,6 +25,12 @@ enum BookingStatus {
   NO_SHOW
 }
 
+enum BookingAssignmentMode {
+  NAMED_ONLY
+  BOTH
+  AUTO_ONLY
+}
+
 enum NotificationType {
   BOOKING_CONFIRMATION
   BOOKING_CANCELLATION
@@ -137,6 +143,7 @@ model Service {
   color           String   @default("#2663eb") @db.Char(7)
   durationMinutes Int      @map("duration_minutes")
   price           Decimal  @db.Decimal(10, 2)
+  bookingAssignmentMode BookingAssignmentMode @default(BOTH) @map("booking_assignment_mode")
   isActive        Boolean  @default(true) @map("is_active")
   isDeleted       Boolean  @default(false) @map("is_deleted")
   createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(3)

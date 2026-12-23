@@ -55,6 +55,7 @@ async function getBusinessPage(req, res) {
           description: true,
           durationMinutes: true,
           price: true,
+          bookingAssignmentMode: true,
           employeeServices: {
             where: { employee: { isActive: true, isDeleted: false } },
             select: { employee: { select: { id: true, name: true } } },
@@ -98,7 +99,7 @@ async function getAvailability(req, res) {
     const business = await findBookingBusiness(req.params.slug);
     if (!business) return res.status(404).json(businessNotFound);
 
-    const slots = await bookingService.listAvailability(business, query);
+    const slots = await bookingService.listAvailability(business, query, { isPublic: true });
     return res.json({ slots });
   } catch (error) {
     return sendBookingError(res, error, "Load public booking availability error:", "Could not load available booking times.");

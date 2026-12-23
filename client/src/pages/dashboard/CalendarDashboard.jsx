@@ -386,6 +386,7 @@ function CalendarDashboard() {
           .min(0, t.validationPrice)
           .max(99999999.99, t.validationPrice),
         employeeIds: z.array(z.string()).min(1, t.validationEmployeeService),
+        bookingAssignmentMode: z.enum(["BOTH", "NAMED_ONLY", "AUTO_ONLY"]),
       }),
     [t],
   );
@@ -476,6 +477,7 @@ function CalendarDashboard() {
       durationMinutes: 30,
       price: 0,
       employeeIds: [],
+      bookingAssignmentMode: "BOTH",
     },
   });
   const workingForm = useForm({
@@ -826,6 +828,7 @@ function CalendarDashboard() {
             durationMinutes: Number(values.durationMinutes),
             price: Number(values.price),
             employeeIds: values.employeeIds,
+            bookingAssignmentMode: values.bookingAssignmentMode,
           },
         }),
       t.serviceCreated,
@@ -884,6 +887,7 @@ function CalendarDashboard() {
             durationMinutes: Number(values.durationMinutes),
             price: Number(values.price),
             employeeIds: values.employeeIds,
+            bookingAssignmentMode: values.bookingAssignmentMode,
           },
         }),
       t.changesSaved,

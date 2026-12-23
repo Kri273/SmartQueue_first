@@ -3307,7 +3307,7 @@
   font-weight: 600;
 }
 
-.availability-modal-form input:not([type="checkbox"]):not([type="file"]),
+.availability-modal-form input:not([type="checkbox"], [type="radio"], [type="file"]),
 .availability-modal-form textarea {
   width: 100%;
   min-height: 38px;
@@ -3320,13 +3320,54 @@
   font-size: 12px;
 }
 
+.service-assignment-option {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  min-height: 38px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  color: var(--dashboard-ink);
+  font-size: 0.875rem;
+  line-height: 1.4;
+  cursor: pointer;
+}
+
+.service-assignment-option input[type="radio"] {
+  inline-size: 16px;
+  block-size: 16px;
+  margin: 0;
+  accent-color: var(--dashboard-picker-ink, var(--dashboard-blue));
+  cursor: inherit;
+}
+
+@media (hover: hover) {
+  .service-assignment-option:hover:has(input:enabled) {
+    background: color-mix(in srgb, var(--dashboard-blue) 10%, transparent);
+  }
+}
+
+.service-assignment-option:has(input:checked) {
+  background: color-mix(in srgb, var(--dashboard-blue) 17%, transparent);
+}
+
+.service-assignment-option:has(input:focus-visible) {
+  outline: 2px solid var(--dashboard-picker-ink, var(--dashboard-blue));
+  outline-offset: 2px;
+}
+
+.service-assignment-option input:focus-visible {
+  outline: none;
+}
+
 .availability-modal-form textarea {
   min-height: 82px;
   line-height: 1.5;
   resize: vertical;
 }
 
-.availability-modal-form input:focus,
+.availability-modal-form input:not([type="radio"]):focus,
 .availability-modal-form textarea:focus {
   border-color: #7fa8f8;
   outline: 3px solid #e8f0ff;
