@@ -818,6 +818,47 @@ async function updatePublicPage(req, res) {
   }
 }
 
+async function updateBusiness(req, res) {
+  try {
+    const { businessId, name } = req.body ?? {};
+
+    if (!businessId) {
+      return res.status(400).json({ message: "Choose a workspace." });
+    }
+
+    const membership = await findWorkspaceMembership(req.userId, req.body?.businessId);
+    if (!membership) {
+      return res.status(404).json({ message: "Workspace not found for this account." });
+    }
+    if (!canManageWorkspace(membership.role)) {
+      return res.status(403).json({ message: "Only an owner or administrator can edit this page." });
+    }
+
+    
+    const trimmedName = typeof name === "string" ? name.trim() : "";
+
+    if ( !trimmedName || trimmedName.length > 160 ) {
+      return res.status(400).json({ message: "Enter a business name between 1 and 160 characters.", })
+    }
+
+    const business = await prisma.business.update({
+      where: { id: membership.businessId },
+      data: { name: trimmedName },
+      
+      select: {
+        name: true,
+      },
+    });
+
+    return res.json({ business });
+
+  } catch (error) {
+  console.error("Name change error:", error);
+  return res.status(500).json({ message: "Could not save the new name." });
+  }
+}
+
+
 module.exports = {
   createEmployee,
   createService,
@@ -826,6 +867,7 @@ module.exports = {
   getWorkspace,
   saveWorkingHours,
   updatePublicPage,
+  updateBusiness,
   updateEmployee,
   updateProfile,
   updateService,

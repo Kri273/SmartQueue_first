@@ -1160,6 +1160,11 @@ test("all themes hide card outlines and preserve calendar and employee filter li
   workspace.employees.push({ ...workspace.employees[0], id: "second-employee", name: "Kaisa Test" });
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.clock.setFixedTime(new Date("2026-12-10T08:00:00.000Z"));
+  await page.addInitScript(() => {
+    if (!localStorage.getItem("smartQueueTheme")) {
+      localStorage.setItem("smartQueueTheme", "borderless");
+    }
+  });
   await openDashboard(page, workspace);
 
   const shell = page.locator(".dashboard-shell");
@@ -1170,7 +1175,14 @@ test("all themes hide card outlines and preserve calendar and employee filter li
   const hourLine = page.locator('.smartqueue-scheduler [class~="ck:border-border/20"]').first();
   const transparent = "rgba(0, 0, 0, 0)";
 
-  for (const name of ["light", "dark", "ocean", "forest", "glass", "borderless"]) {
+  await expect(shell).toHaveAttribute("data-theme", "light");
+  await expect.poll(() => page.evaluate(() => localStorage.getItem("smartQueueTheme"))).toBe("light");
+  await account.click();
+  await expect(theme).toHaveValue("light");
+  await expect(theme.locator('option[value="borderless"]')).toHaveCount(0);
+  await account.click();
+
+  for (const name of ["light", "dark", "ocean", "forest", "glass"]) {
     await account.click();
     await theme.selectOption(name);
     await account.click();
@@ -1222,7 +1234,35 @@ test("all themes hide card outlines and preserve calendar and employee filter li
     await nav.getByRole("button", { name: "Kalender" }).click();
   }
   await page.reload();
-  await expect(shell).toHaveAttribute("data-theme", "borderless");
+  await expect(shell).toHaveAttribute("data-theme", "glass");
+});
+
+test("the account avatar waits for the profile on refresh and lifts on hover", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await openDashboard(page);
+  const avatar = page.getByRole("button", { name: "Ava konto menüü" });
+  await expect(avatar).toHaveText("A");
+
+  let releaseWorkspace;
+  const pendingWorkspace = new Promise((resolve) => { releaseWorkspace = resolve; });
+  await page.route("**/api/dashboard?*", async (route) => {
+    await pendingWorkspace;
+    await route.fulfill({ json: makeWorkspace() });
+  });
+  try {
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await expect(avatar.locator("svg")).toBeVisible();
+    await expect(avatar).toHaveText("");
+  } finally {
+    releaseWorkspace();
+  }
+
+  await expect(avatar).toHaveText("A");
+  await avatar.hover();
+  await expect(avatar).not.toHaveCSS("transform", "none");
+  await expect(avatar).not.toHaveCSS("box-shadow", "none");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect(avatar).toHaveCSS("transform", "none");
 });
 
 test("account menu shows account details, changes theme, and saves the profile name", async ({
@@ -1271,6 +1311,18 @@ test("account menu shows account details, changes theme, and saves the profile n
   expect(await page.evaluate(() => localStorage.getItem("smartQueueTheme"))).toBe(
     "dark",
   );
+  await expect(menu.locator(".dashboard-theme-control .dashboard-account-menu-trailing")).toHaveText("Tume");
+  const signOut = menu.getByRole("button", { name: "Logi välja" });
+  await signOut.hover();
+  const hoverFill = await signOut.evaluate((button) => {
+    const context = document.createElement("canvas").getContext("2d");
+    context.fillStyle = getComputedStyle(button).backgroundColor;
+    context.fillRect(0, 0, 1, 1);
+    const [red, green, blue, alpha] = context.getImageData(0, 0, 1, 1).data;
+    return { brightness: Math.max(red, green, blue), alpha };
+  });
+  expect(hoverFill.alpha).toBe(255);
+  expect(hoverFill.brightness).toBeLessThan(90);
 
   await menu.getByRole("button", { name: "Konto seaded" }).click();
   const settings = page.getByRole("dialog", { name: "Konto seaded" });
@@ -1278,7 +1330,7 @@ test("account menu shows account details, changes theme, and saves the profile n
     "readonly",
     "",
   );
-  await settings.getByLabel("Nimi").fill("Alex Newname");
+  await settings.getByLabel("Nimi", { exact: true }).fill("Alex Newname");
   await page.route("**/api/dashboard/profile", async (route) => {
     expect(route.request().method()).toBe("PATCH");
     expect(route.request().postDataJSON()).toEqual({ name: "Alex Newname" });
@@ -1297,6 +1349,60 @@ test("account menu shows account details, changes theme, and saves the profile n
   await languageToggle.click();
   await expect(languageToggle).toHaveText("ET");
   await expect(menu.locator(".language-toggle")).toHaveCount(0);
+});
+
+test("account settings save a business name without a display name", async ({ page }) => {
+  const workspace = makeWorkspace();
+  workspace.user.name = null;
+  const newName = "Renamed Studio";
+  const saveRequests = [];
+
+  await page.setViewportSize({ width: 320, height: 720 });
+  await page.route(/\/api\/dashboard\/(profile|business)$/, async (route) => {
+    const request = route.request();
+    const endpoint = new URL(request.url()).pathname;
+    saveRequests.push({ endpoint, method: request.method(), body: request.postDataJSON() });
+    workspace.business.name = newName;
+    await route.fulfill({ json: { user: workspace.user, business: { name: newName } } });
+  });
+  await openDashboard(page, workspace);
+
+  const account = page.getByRole("button", { name: "Ava konto menüü" });
+  await expect(account.locator("svg")).toHaveCount(0);
+  expect((await account.boundingBox()).height).toBeGreaterThanOrEqual(44);
+  await account.focus();
+  await account.press("Enter");
+  await expect(account).toHaveAttribute("aria-expanded", "true");
+
+  const theme = page.getByRole("combobox", { name: "Teema" });
+  await theme.click({ position: { x: 18, y: 22 } });
+  await expect.poll(() => theme.evaluate((select) => select.matches(":open"))).toBe(true);
+  await page.keyboard.press("Home");
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  await expect(theme).toHaveValue("dark");
+
+  const accountSettings = page.getByRole("button", { name: "Konto seaded" });
+  const settingsIcon = accountSettings.locator(":scope > svg");
+  await expect(settingsIcon).toBeVisible();
+  await settingsIcon.click();
+  const settings = page.getByRole("dialog", { name: "Konto seaded" });
+  const businessName = settings.getByLabel("Ettevõtte nimi");
+  const save = settings.getByRole("button", { name: "Salvesta" });
+  await expect(settings.getByLabel("Nimi", { exact: true })).toHaveValue("");
+  await expect(businessName).toHaveValue("Demo Studio");
+  await expect(save).toBeDisabled();
+  await businessName.fill("   ");
+  await expect(save).toBeDisabled();
+  await businessName.fill(newName);
+  await expect(save).toBeEnabled();
+  await save.click();
+
+  await expect(settings).toBeHidden();
+  await expect(page.locator(".dashboard-workspace-name")).toHaveText(newName);
+  expect(saveRequests).toEqual([
+    { endpoint: "/api/dashboard/business", method: "PATCH", body: { businessId, name: newName } },
+  ]);
 });
 
 test("employee profile photos are resized and submitted with the employee", async ({
