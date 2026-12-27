@@ -178,7 +178,7 @@ test("booking and auth API against PostgreSQL", { skip: !databaseUrl }, async (t
     });
   });
 
-  await t.test("public booking enforces the service assignment mode while staff can book by name", async () => {
+  await t.test("public booking enforces the service assignment mode while staff can book by name", async (assignmentTest) => {
     const registration = await request("/auth/register", {
       method: "POST",
       data: { ...authData, businessName: "Assignment Test Studio", email: `assignment-${authData.email}` },
@@ -260,6 +260,59 @@ test("booking and auth API against PostgreSQL", { skip: !databaseUrl }, async (t
     const startAt = `${bookingDate}T10:00:00Z`;
     assert.equal((await request(publicPath, { method: "POST", data: { ...details, assignment: "auto", startAt } })).status, 400);
     assert.equal((await request(publicPath, { method: "POST", data: { ...namedBooking, startAt } })).status, 201);
+
+    await assignmentTest.test("automatic assignment uses both free specialists and rejects a third booking", async () => {
+      const secondSpecialist = await prisma.employee.create({
+        data: {
+          businessId: business.id,
+          name: "Second Assignment Test Specialist",
+          workingHours: {
+            create: {
+              dayOfWeek: date.getUTCDay(),
+              startTime: new Date("1970-01-01T11:00:00Z"),
+              endTime: new Date("1970-01-01T11:30:00Z"),
+            },
+          },
+        },
+      });
+      const both = await request(dashboardServicePath, {
+        method: "PATCH",
+        token,
+        data: {
+          ...serviceData,
+          employeeIds: [specialist.id, secondSpecialist.id],
+          bookingAssignmentMode: "BOTH",
+        },
+      });
+      assert.equal(both.status, 200);
+      assert.equal(both.body.service.bookingAssignmentMode, "BOTH");
+      assert.equal((await request(publicPath, {
+        method: "POST", data: { ...namedBooking, startAt: `${bookingDate}T10:30:00Z` },
+      })).status, 201);
+
+      const sharedStart = `${bookingDate}T11:00:00.000Z`;
+      const before = await request(`${available}?${query}&${auto}`);
+      assert.equal(before.status, 200);
+      assert.equal(before.body.slots.filter((slot) => slot.startAt === sharedStart).length, 1);
+
+      const results = await Promise.all([1, 2, 3].map((attempt) => request(publicPath, {
+        method: "POST",
+        data: {
+          ...details,
+          customerEmail: `assignment-capacity-${attempt}-${customerEmail}`,
+          assignment: "auto",
+          startAt: sharedStart,
+        },
+      })));
+      assert.deepEqual(results.map(({ status }) => status).sort(), [201, 201, 409]);
+      const confirmedNames = results.filter(({ status }) => status === 201)
+        .map(({ body }) => body.booking.employee.name).sort();
+      assert.deepEqual(confirmedNames, [specialist.name, secondSpecialist.name].sort());
+
+      const after = await request(`${available}?${query}&${auto}`);
+      assert.equal(after.status, 200);
+      assert.ok(after.body.slots.every((slot) => slot.startAt !== sharedStart));
+    });
   });
 
   await t.test("bookings keep their own names when staff and guests reuse a customer email", async () => {
