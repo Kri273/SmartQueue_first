@@ -29,6 +29,7 @@ router.patch("/profile", dashboardController.updateProfile);
 router.get("/availability", dashboardBookingController.getAvailability);
 router.get("/availability/dates", dashboardBookingController.getAvailableDates);
 router.put("/public-page", dashboardController.updatePublicPage);
+router.patch("/business", dashboardController.updateBusiness)
 router.post("/employees", dashboardController.createEmployee);
 router.patch("/employees/:employeeId", dashboardController.updateEmployee);
 router.delete("/employees/:employeeId", dashboardController.deleteEmployee);
