@@ -51,11 +51,13 @@ test("mobile authentication keeps the form above the fold and remembers the lang
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
 
   await page.getByLabel("E-posti aadress").fill("demo@example.com");
-  await page.getByLabel("Parool").fill("sample-password");
+  await page.getByLabel("Parool", { exact: true }).fill("sample-password");
+  await page.getByRole("button", { name: "Näita parooli" }).click();
   const submit = page.getByRole("button", { name: "Logi sisse" });
   await expect(submit).toBeInViewport();
   await submit.click();
   await expect(page.getByRole("alert")).toHaveText("Vale e-posti aadress või parool.");
+  await expect(page.getByLabel("Parool", { exact: true })).toHaveAttribute("type", "password");
 
   const englishToggle = page.getByRole("button", { name: "Keel: English" });
   await expect(englishToggle).toHaveText("EN");
@@ -80,3 +82,55 @@ test("mobile authentication keeps the form above the fold and remembers the lang
   await page.getByRole("link", { name: "Logi sisse" }).click();
   await expect(heading).toBeVisible();
 });
+
+for (const { path, autocomplete } of [
+  { path: "/login", autocomplete: "current-password" },
+  { path: "/register", autocomplete: "new-password" },
+]) {
+  test(`password visibility on ${path} resets after inactivity and backgrounding`, async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.clock.install();
+    await page.goto(path);
+    await page.getByRole("button", { name: "Keel: English" }).click();
+
+    const password = page.getByLabel("Password", { exact: true });
+    const show = page.getByRole("button", { name: "Show password" });
+    await expect(password).toHaveAttribute("type", "password");
+    await expect(password).toHaveAttribute("autocomplete", autocomplete);
+    await password.fill("sample-password");
+    await show.press("Enter");
+    await expect(password).toHaveAttribute("type", "text");
+    await expect(password).toHaveAttribute("autocomplete", "off");
+    await page.getByRole("button", { name: "Hide password" }).click();
+    await expect(password).toHaveAttribute("type", "password");
+
+    await show.click();
+    await page.clock.fastForward(3_000);
+    await password.fill("sample-password-edited");
+    await page.clock.fastForward(3_000);
+    await expect(password).toHaveAttribute("type", "text");
+    await page.clock.fastForward(2_000);
+    await expect(password).toHaveAttribute("type", "password");
+    await expect(password).toHaveValue("sample-password-edited");
+
+    await show.click();
+    const typeWhenHidden = await password.evaluate((input) => {
+      Object.defineProperty(document, "hidden", { configurable: true, value: true });
+      document.dispatchEvent(new Event("visibilitychange"));
+      delete document.hidden;
+      return input.type;
+    });
+    expect(typeWhenHidden).toBe("password");
+
+    for (const eventName of ["blur", "pagehide"]) {
+      await show.click();
+      const typeAfterEvent = await password.evaluate((input, name) => {
+        window.dispatchEvent(new Event(name));
+        return input.type;
+      }, eventName);
+      expect(typeAfterEvent).toBe("password");
+    }
+    await expect(password).toHaveAttribute("autocomplete", autocomplete);
+    await expect(password).toHaveValue("sample-password-edited");
+  });
+}

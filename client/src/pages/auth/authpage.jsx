@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { flushSync } from "react-dom";
 import { usePreferredLanguage, workspaceLanguageKey } from "../../i18n/usePreferredLanguage.js";
 import { loginUser, registerUser } from "../../services/authApi.js";
 import { setHoverOrigin } from "../../utils/radialReveal.js";
@@ -6,6 +7,8 @@ import { authTranslations, getAuthErrorMessage } from "./authTranslations.js";
 import "../../styles/auth.css";
 
 import logoSvgcal from "../../assets/SQcal.svg?no-inline";
+
+const passwordVisibilityTimeoutMs = 5_000;
 
 function AuthPage({ mode }) {
   const isRegister = mode === "register";
@@ -20,11 +23,42 @@ function AuthPage({ mode }) {
   });
   const [error, setError] = useState(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isPasswordVisible, setIsPasswordVisible] = useState(false);
+  const passwordAutocomplete = isRegister ? "new-password" : "current-password";
+  const passwordToggleLabel = isPasswordVisible ? t.hidePassword : t.showPassword;
   const errorMessage = typeof error === "string" ? t[error] : error && getAuthErrorMessage(error, language);
 
   useEffect(() => {
     document.title = `${title} · SmartQueue`;
   }, [title]);
+
+  useEffect(() => {
+    if (!isPasswordVisible) return;
+
+    const timeoutId = window.setTimeout(() => setIsPasswordVisible(false), passwordVisibilityTimeoutMs);
+    return () => window.clearTimeout(timeoutId);
+  }, [isPasswordVisible, values.password]);
+
+  useEffect(() => {
+    if (!isPasswordVisible) return;
+
+    const hidePassword = () => {
+      // Update the input before the browser finishes handling the background event.
+      flushSync(() => setIsPasswordVisible(false));
+    };
+    const handleVisibilityChange = () => {
+      if (document.hidden) hidePassword();
+    };
+
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    window.addEventListener("blur", hidePassword);
+    window.addEventListener("pagehide", hidePassword);
+    return () => {
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+      window.removeEventListener("blur", hidePassword);
+      window.removeEventListener("pagehide", hidePassword);
+    };
+  }, [isPasswordVisible]);
 
   function updateField(event) {
     const { name, value } = event.target;
@@ -34,6 +68,7 @@ function AuthPage({ mode }) {
 
   async function handleSubmit(event) {
     event.preventDefault();
+    setIsPasswordVisible(false);
     setError(null);
 
     const email = values.email.trim();
@@ -182,22 +217,53 @@ function AuthPage({ mode }) {
               <label className="auth-field-label" htmlFor="password">
                 {t.password}
               </label>
-              <input
-                autoComplete={
-                  isRegister ? "new-password" : "current-password"
-                }
-                className="auth-field-input"
-                id="password"
-                minLength={isRegister ? 8 : undefined}
-                name="password"
-                onChange={updateField}
-                placeholder={
-                  isRegister ? t.registerPasswordPlaceholder : t.loginPasswordPlaceholder
-                }
-                required
-                type="password"
-                value={values.password}
-              />
+              <div className="auth-password-control">
+                <input
+                  autoCapitalize="none"
+                  autoComplete={isPasswordVisible ? "off" : passwordAutocomplete}
+                  autoCorrect="off"
+                  className="auth-field-input"
+                  id="password"
+                  minLength={isRegister ? 8 : undefined}
+                  name="password"
+                  onChange={updateField}
+                  placeholder={
+                    isRegister ? t.registerPasswordPlaceholder : t.loginPasswordPlaceholder
+                  }
+                  required
+                  spellCheck={false}
+                  type={isPasswordVisible ? "text" : "password"}
+                  value={values.password}
+                />
+                <button
+                  type="button"
+                  className="auth-password-toggle"
+                  aria-controls="password"
+                  aria-label={passwordToggleLabel}
+                  title={passwordToggleLabel}
+                  disabled={isSubmitting}
+                  onClick={() => setIsPasswordVisible((visible) => !visible)}
+                >
+                  <svg
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.7"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    {isPasswordVisible ? (
+                      <path d="M3 3l18 18M10.6 6.1c.5-.1.9-.1 1.4-.1 6.4 0 10 6 10 6a17 17 0 0 1-3.2 3.4M6.5 7.7A17.6 17.6 0 0 0 2 12s3.6 6 10 6a11.8 11.8 0 0 0 4.1-.7M9.9 9.9a3 3 0 0 0 4.2 4.2" />
+                    ) : (
+                      <>
+                        <path d="M2 12s3.6-6 10-6 10 6 10 6-3.6 6-10 6-10-6-10-6Z" />
+                        <circle cx="12" cy="12" r="3" />
+                      </>
+                    )}
+                  </svg>
+                </button>
+              </div>
             </div>
 
             {errorMessage && (
