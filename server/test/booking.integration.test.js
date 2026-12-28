@@ -178,6 +178,143 @@ test("booking and auth API against PostgreSQL", { skip: !databaseUrl }, async (t
     });
   });
 
+  await t.test("public booking enforces the service assignment mode while staff can book by name", async (assignmentTest) => {
+    const registration = await request("/auth/register", {
+      method: "POST",
+      data: { ...authData, businessName: "Assignment Test Studio", email: `assignment-${authData.email}` },
+    });
+    assert.equal(registration.status, 201);
+    const { business, token } = registration.body;
+    const publicBusinessPath = `/public/businesses/${business.slug}`;
+    const publicPath = `${publicBusinessPath}/bookings`;
+    await prisma.business.update({ where: { id: business.id }, data: { timezone: "UTC" } });
+    const specialist = await prisma.employee.create({
+      data: {
+        businessId: business.id,
+        name: "Assignment Test Specialist",
+        workingHours: {
+          create: {
+            dayOfWeek: date.getUTCDay(),
+            startTime: new Date("1970-01-01T09:00:00Z"),
+            endTime: new Date("1970-01-01T17:00:00Z"),
+          },
+        },
+      },
+    });
+    const serviceData = {
+      businessId: business.id,
+      name: "Assignment Test Service",
+      durationMinutes: 30,
+      price: 30,
+      employeeIds: [specialist.id],
+    };
+    const created = await request("/dashboard/services", {
+      method: "POST",
+      token,
+      data: { ...serviceData, bookingAssignmentMode: "AUTO_ONLY" },
+    });
+    assert.equal(created.status, 201);
+    assert.equal(created.body.service.bookingAssignmentMode, "AUTO_ONLY");
+    const serviceId = created.body.service.id;
+    const dashboardServicePath = `/dashboard/services/${serviceId}`;
+    const priceEdit = await request(dashboardServicePath, {
+      method: "PATCH", token, data: { ...serviceData, price: 35 },
+    });
+    assert.equal(priceEdit.status, 200);
+    assert.equal(priceEdit.body.service.bookingAssignmentMode, "AUTO_ONLY");
+    const publicPage = await request(publicBusinessPath);
+    assert.equal(publicPage.body.services.find((item) => item.id === serviceId).bookingAssignmentMode, "AUTO_ONLY");
+
+    const query = `serviceId=${serviceId}&date=${bookingDate}`;
+    const named = `employeeId=${specialist.id}`;
+    const auto = "assignment=auto";
+    const available = `${publicBusinessPath}/availability`;
+    const next = `${available}/next`;
+    assert.equal((await request(`${available}?${query}&${named}`)).status, 400);
+    assert.equal((await request(`${next}?${query}&${named}`)).status, 400);
+    assert.equal((await request(`${next}?${query}&${auto}`)).status, 200);
+    const slots = await request(`${available}?${query}&${auto}`);
+    assert.equal(slots.status, 200);
+    assert.equal(slots.body.slots[0].startAt, `${bookingDate}T09:00:00.000Z`);
+
+    const details = { serviceId, customerName: "Assignment Customer", customerEmail };
+    const namedBooking = { ...details, employeeId: specialist.id, startAt: slots.body.slots[0].startAt };
+    assert.equal((await request(publicPath, { method: "POST", data: namedBooking })).status, 400);
+    const automatic = await request(publicPath, {
+      method: "POST", data: { ...details, assignment: "auto", startAt: namedBooking.startAt },
+    });
+    assert.equal(automatic.status, 201);
+    assert.equal(automatic.body.booking.employee.name, specialist.name);
+    const staffBooking = await request(dashboardPath, {
+      method: "POST", token, data: { ...namedBooking, businessId: business.id, startAt: `${bookingDate}T09:30:00Z` },
+    });
+    assert.equal(staffBooking.status, 201);
+
+    const namedOnly = await request(dashboardServicePath, {
+      method: "PATCH", token, data: { ...serviceData, bookingAssignmentMode: "NAMED_ONLY" },
+    });
+    assert.equal(namedOnly.body.service.bookingAssignmentMode, "NAMED_ONLY");
+    assert.equal((await request(`${available}?${query}&${auto}`)).status, 400);
+    assert.equal((await request(`${next}?${query}&${auto}`)).status, 400);
+    assert.equal((await request(`${available}?${query}&${named}`)).status, 200);
+    const startAt = `${bookingDate}T10:00:00Z`;
+    assert.equal((await request(publicPath, { method: "POST", data: { ...details, assignment: "auto", startAt } })).status, 400);
+    assert.equal((await request(publicPath, { method: "POST", data: { ...namedBooking, startAt } })).status, 201);
+
+    await assignmentTest.test("automatic assignment uses both free specialists and rejects a third booking", async () => {
+      const secondSpecialist = await prisma.employee.create({
+        data: {
+          businessId: business.id,
+          name: "Second Assignment Test Specialist",
+          workingHours: {
+            create: {
+              dayOfWeek: date.getUTCDay(),
+              startTime: new Date("1970-01-01T11:00:00Z"),
+              endTime: new Date("1970-01-01T11:30:00Z"),
+            },
+          },
+        },
+      });
+      const both = await request(dashboardServicePath, {
+        method: "PATCH",
+        token,
+        data: {
+          ...serviceData,
+          employeeIds: [specialist.id, secondSpecialist.id],
+          bookingAssignmentMode: "BOTH",
+        },
+      });
+      assert.equal(both.status, 200);
+      assert.equal(both.body.service.bookingAssignmentMode, "BOTH");
+      assert.equal((await request(publicPath, {
+        method: "POST", data: { ...namedBooking, startAt: `${bookingDate}T10:30:00Z` },
+      })).status, 201);
+
+      const sharedStart = `${bookingDate}T11:00:00.000Z`;
+      const before = await request(`${available}?${query}&${auto}`);
+      assert.equal(before.status, 200);
+      assert.equal(before.body.slots.filter((slot) => slot.startAt === sharedStart).length, 1);
+
+      const results = await Promise.all([1, 2, 3].map((attempt) => request(publicPath, {
+        method: "POST",
+        data: {
+          ...details,
+          customerEmail: `assignment-capacity-${attempt}-${customerEmail}`,
+          assignment: "auto",
+          startAt: sharedStart,
+        },
+      })));
+      assert.deepEqual(results.map(({ status }) => status).sort(), [201, 201, 409]);
+      const confirmedNames = results.filter(({ status }) => status === 201)
+        .map(({ body }) => body.booking.employee.name).sort();
+      assert.deepEqual(confirmedNames, [specialist.name, secondSpecialist.name].sort());
+
+      const after = await request(`${available}?${query}&${auto}`);
+      assert.equal(after.status, 200);
+      assert.ok(after.body.slots.every((slot) => slot.startAt !== sharedStart));
+    });
+  });
+
   await t.test("bookings keep their own names when staff and guests reuse a customer email", async () => {
     const originalContact = { customerName: "Existing Customer", customerPhone: "555-0101" };
     const original = await createBooking(dashboardPath, "09:00", originalContact, token);

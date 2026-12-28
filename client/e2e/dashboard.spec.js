@@ -505,6 +505,38 @@ test("the bookings list has readable dark controls and changes week without stal
   await expect(dateRange).toHaveText(initialRange);
 });
 
+test("the service editor loads and saves the specialist selection", async ({ page }) => {
+  const workspace = makeWorkspace();
+  workspace.services[0].bookingAssignmentMode = "AUTO_ONLY";
+  await page.route(`**/api/dashboard/services/${serviceId}`, async (route) => {
+    expect(route.request().method()).toBe("PATCH");
+    const data = route.request().postDataJSON();
+    expect(data.bookingAssignmentMode).toBe("NAMED_ONLY");
+    workspace.services[0].bookingAssignmentMode = data.bookingAssignmentMode;
+    await route.fulfill({ json: { service: workspace.services[0] } });
+  });
+  await openDashboard(page, workspace);
+  await page.locator(".dashboard-navigation").getByRole("button", { name: "Saadavus" }).click();
+  const dialog = page.getByRole("dialog");
+  await page.getByRole("button", { name: "Lisa teenus", exact: true }).click();
+  await expect(dialog.getByRole("radio", { name: "Luba mõlemad valikud" })).toBeChecked();
+  await page.keyboard.press("Escape");
+
+  async function editService() {
+    const row = page.locator(".availability-list-row").filter({ hasText: "Consultation" });
+    await row.locator("summary").click();
+    await row.getByRole("button", { name: "Muuda", exact: true }).click();
+  }
+
+  await editService();
+  await expect(dialog.getByRole("radio", { name: "Määra spetsialist automaatselt" })).toBeChecked();
+  await dialog.getByRole("radio", { name: "Klient valib spetsialisti" }).check();
+  await dialog.getByRole("button", { name: "Salvesta" }).click();
+  await expect(dialog).toHaveCount(0);
+  await editService();
+  await expect(dialog.getByRole("radio", { name: "Klient valib spetsialisti" })).toBeChecked();
+});
+
 test("Availability keeps add actions and staff cards usable at 320px", async ({
   page,
 }) => {

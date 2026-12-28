@@ -42,6 +42,59 @@ async function mockPublicBusiness(page, overrides = {}) {
   });
 }
 
+test("automatic-only booking skips the specialist step and submits automatic assignment", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 800 });
+  await page.clock.setFixedTime(new Date("2026-12-10T08:00:00Z"));
+  await mockPublicBusiness(page, { services: [{ ...service, bookingAssignmentMode: "AUTO_ONLY" }] });
+  const startAt = "2026-12-10T10:00:00.000Z";
+  await page.route("**/api/public/businesses/demo-shop/availability?*", async (route) => {
+    const query = new URL(route.request().url()).searchParams;
+    expect(query.get("assignment")).toBe("auto");
+    expect(query.has("employeeId")).toBe(false);
+    await route.fulfill({ json: { slots: [{ startAt, endAt: "2026-12-10T10:45:00.000Z" }] } });
+  });
+
+  let bookingPayload;
+  await page.route("**/api/public/businesses/demo-shop/bookings", async (route) => {
+    bookingPayload = route.request().postDataJSON();
+    await route.fulfill({ status: 201, json: {
+      booking: { startAt, serviceName: service.name, employee: { name: employee.name } },
+    } });
+  });
+
+  await page.goto("/business/demo-shop/book");
+  const serviceOption = page.getByRole("button", { name: /Consultation/ });
+  const dateHeading = page.getByRole("heading", { name: "Vali kuupäev ja kellaaeg" });
+  await serviceOption.click();
+  await expect(dateHeading).toBeVisible();
+  await expect(page.locator(".business-booking-steps li")).toHaveCount(3);
+  await expect(page.locator(".business-booking-steps")).not.toContainText("Vali spetsialist");
+  await expect(page.locator(".business-booking-current-step")).toContainText(/2.*3/);
+  await page.getByRole("button", { name: "Tagasi", exact: true }).click();
+  await expect(serviceOption).toBeVisible();
+  await page.goForward();
+  await expect(dateHeading).toBeVisible();
+
+  await page.goto("/business/demo-shop/book?service=service-one");
+  await expect(dateHeading).toBeVisible();
+  await page.getByRole("button", { name: "12:00", exact: true }).click();
+  await page.getByRole("button", { name: "Jätka", exact: true }).click();
+  await page.getByLabel("Sinu nimi").fill("Test Customer");
+  await page.getByLabel("E-posti aadress").fill("customer@example.com");
+  await page.getByRole("button", { name: "Kinnita broneering" }).click();
+  await expect(page.locator(".business-confirmation-summary")).toContainText(employee.name);
+  expect(bookingPayload).toMatchObject({ assignment: "auto", startAt, serviceId: service.id });
+  expect(bookingPayload).not.toHaveProperty("employeeId");
+});
+
+test("named-only booking offers specialists without the automatic option", async ({ page }) => {
+  await mockPublicBusiness(page, { services: [{ ...service, bookingAssignmentMode: "NAMED_ONLY" }] });
+  await page.goto("/business/demo-shop/book?service=service-one");
+  await expect(page.getByRole("heading", { name: "Vali spetsialist" })).toBeVisible();
+  await expect(page.getByRole("button", { name: employee.name, exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Sobib iga vaba spetsialist" })).toHaveCount(0);
+});
+
 test("public business pages show services, about details, and a free map embed", async ({
   page,
 }) => {
@@ -144,7 +197,7 @@ test("changing the booking date keeps the scrolled page steady while times updat
   });
 
   await page.goto("/business/demo-shop/book?service=service-one");
-  await page.getByRole("button", { name: /Mari Kas/ }).click();
+  await page.getByRole("button", { name: "Mari Kas", exact: true }).click();
   await page.getByRole("button", { name: "Continue", exact: true }).click();
   const timeButtons = page.getByRole("button", { name: /^\d{2}:\d{2}$/ });
   await expect(timeButtons).toHaveCount(20);
@@ -192,7 +245,7 @@ test("public booking returns to the available times when the selected slot is ta
   });
 
   await page.goto("/business/demo-shop/book?service=service-one");
-  await page.getByRole("button", { name: /Mari Kas/ }).click();
+  await page.getByRole("button", { name: "Mari Kas", exact: true }).click();
   await page.getByRole("button", { name: "Jätka" }).click();
   const timeButtons = page.getByRole("button", { name: /^\d{2}:\d{2}$/ });
   await expect(timeButtons).toHaveCount(1);
@@ -234,9 +287,19 @@ test("the mobile wizard prioritizes the current step, finds the next date and ke
 
   await page.goto("/business/demo-shop/services");
   await page.getByRole("main").getByRole("link", { name: "Book a time" }).click();
-  const specialist = page.getByRole("button", { name: /Mari Kas/ });
+  const specialist = page.getByRole("button", { name: "Mari Kas", exact: true });
+  await expect(page.getByRole("button", { name: "Any available employee" })).toBeVisible();
   const nextStep = page.getByRole("button", { name: "Continue", exact: true });
+  const specialistInfo = page.getByRole("button", { name: "About Mari Kas" });
+  const description = page.getByRole("region", { name: "About Mari Kas" });
+  await specialistInfo.click();
+  await expect(description).toBeVisible();
+  const infoBounds = await description.boundingBox();
+  expect(infoBounds.x).toBeGreaterThanOrEqual(0);
+  expect(infoBounds.x + infoBounds.width).toBeLessThanOrEqual(320);
+  await expect(nextStep).toBeDisabled();
   await specialist.click();
+  await expect(description).toBeHidden();
   await nextStep.click();
 
   const dateStep = page.getByRole("heading", { name: "Choose a date and time" });
@@ -344,8 +407,21 @@ test("public booking selects a service, employee, available time, and confirms",
     "src",
     employee.profileImageUrl,
   );
-  await expect(page.getByText(employee.description)).toBeVisible();
-  await page.getByRole("button", { name: /Mari Kas/ }).click();
+  const specialist = page.getByRole("button", { name: "Mari Kas", exact: true });
+  const specialistInfo = page.getByRole("button", { name: "Spetsialisti Mari Kas tutvustus" });
+  const description = page.getByText(employee.description, { exact: true });
+  const continueButton = page.getByRole("button", { name: "Jätka", exact: true });
+  const continueBefore = await continueButton.boundingBox();
+  await expect(description).toBeHidden();
+  await specialistInfo.press("Enter");
+  await expect(description).toBeVisible();
+  await expect(specialistInfo).toHaveAttribute("aria-expanded", "true");
+  await expect(specialist).toHaveAttribute("aria-pressed", "false");
+  expect(await continueButton.boundingBox()).toEqual(continueBefore);
+  await page.keyboard.press("Escape");
+  await expect(description).toBeHidden();
+  await expect(specialistInfo).toBeFocused();
+  await specialist.click();
   await dateStep.click();
 
   await expect(page.getByRole("heading", { name: "Vali kuupäev ja kellaaeg" })).toBeVisible();

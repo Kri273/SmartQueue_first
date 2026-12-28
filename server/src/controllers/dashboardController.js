@@ -1,4 +1,5 @@
 const prisma = require("../utils/prisma");
+const { BookingAssignmentMode } = require("@prisma/client");
 const { parseDate } = require("../utils/dateTime");
 const { isUuid } = require("../utils/identifiers");
 const { findWorkspaceMembership, canManageWorkspace } = require("../services/workspaceAccess");
@@ -28,6 +29,8 @@ const allowedServiceColors = new Set([
   "#d18b16",
   "#3c78a8",
 ]);
+
+const allowedBookingAssignmentModes = new Set(Object.values(BookingAssignmentMode));
 
 function isRecord(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -486,6 +489,13 @@ async function createService(req, res) {
     const description =
       typeof req.body?.description === "string" ? req.body.description.trim() : "";
     const color = req.body?.color ?? "#2663eb";
+
+    const { bookingAssignmentMode = BookingAssignmentMode.BOTH } = req.body ?? {};
+
+    if (!allowedBookingAssignmentModes.has(bookingAssignmentMode)) {
+      return res.status(400).json({ message: "Choose a valid specialist assignment mode." });
+    }
+
     const requestedEmployeeIds = req.body?.employeeIds;
 
     if (
@@ -537,6 +547,7 @@ async function createService(req, res) {
         color,
         durationMinutes,
         price,
+        bookingAssignmentMode,
         employeeServices: {
           create: employeeIds.map((employeeId) => ({ employeeId })),
         },
@@ -587,6 +598,16 @@ async function updateService(req, res) {
       const description =
         typeof req.body?.description === "string" ? req.body.description.trim() : "";
       const color = req.body?.color ?? existing.color;
+
+      const bookingAssignmentMode = req.body?.bookingAssignmentMode;
+
+      if (
+        bookingAssignmentMode !== undefined &&
+        !allowedBookingAssignmentModes.has(bookingAssignmentMode)
+      ) {
+        return res.status(400).json({ message: "Choose a valid specialist assignment mode." });
+      }
+
       const employeeIds = req.body?.employeeIds;
       const durationMinutes =
         req.body?.durationMinutes === undefined
@@ -614,6 +635,9 @@ async function updateService(req, res) {
         return res.status(400).json({ message: "Check the service name and description." });
       }
       data = { name, description: description || null, color };
+      if (bookingAssignmentMode !== undefined) {
+        data.bookingAssignmentMode = bookingAssignmentMode;
+      }
       if (durationMinutes !== undefined) data.durationMinutes = durationMinutes;
       if (price !== undefined) data.price = price;
       if (employeeIds !== undefined) {

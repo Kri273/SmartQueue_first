@@ -2,7 +2,7 @@ import { parseISO } from "date-fns";
 import { useEffect, useRef, useState } from "react";
 import { publicRequest } from "../../../services/publicApi.js";
 
-export function NextAvailableDateButton({ slug, employeeId, serviceId, date, onSelectDate, t }) {
+export function NextAvailableDateButton({ slug, employeeSelection, serviceId, date, onSelectDate, t }) {
   const [status, setStatus] = useState("idle");
   const request = useRef(null);
 
@@ -12,7 +12,7 @@ export function NextAvailableDateButton({ slug, employeeId, serviceId, date, onS
     const controller = new AbortController();
     request.current = controller;
     setStatus("loading");
-    const query = new URLSearchParams({ employeeId, serviceId, date });
+    const query = new URLSearchParams({ ...employeeSelection, serviceId, date });
     try {
       const result = await publicRequest(
         `/public/businesses/${encodeURIComponent(slug)}/availability/next?${query}`,

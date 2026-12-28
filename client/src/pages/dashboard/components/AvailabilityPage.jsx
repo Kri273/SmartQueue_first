@@ -313,6 +313,7 @@ export function AvailabilityPage(props) {
             color: service.color,
             durationMinutes: service.durationMinutes,
             price: Number(service.price),
+            bookingAssignmentMode: service.bookingAssignmentMode ?? "BOTH",
             employeeIds: (service.employeeServices ?? [])
               .filter(({ employee }) => employee?.isActive !== false)
               .map(({ employeeId }) => employeeId),
@@ -324,6 +325,7 @@ export function AvailabilityPage(props) {
             durationMinutes: 30,
             price: 0,
             employeeIds: [],
+            bookingAssignmentMode: "BOTH",
           },
     );
     setModal({ type: "service", service });
@@ -971,6 +973,25 @@ export function AvailabilityPage(props) {
                     {serviceForm.formState.errors.employeeIds.message}
                   </small>
                 )}
+              </fieldset>
+              <fieldset className="service-edit-employee-fieldset">
+                <legend>{t.specialistSelection}</legend>
+
+                {[
+                  { value: "BOTH", label: t.allowBothAssignmentModes },
+                  { value: "NAMED_ONLY", label: t.customerChoosesSpecialist },
+                  { value: "AUTO_ONLY", label: t.automaticallyAssignSpecialist },
+                ].map(({ value, label }) => (
+                  <label key={value} className="service-assignment-option">
+                    <input
+                      type="radio"
+                      value={value}
+                      {...serviceForm.register("bookingAssignmentMode")}
+                      disabled={saving}
+                    />
+                    {label}
+                  </label>
+                ))}
               </fieldset>
               <ServiceColorPicker
                 value={serviceForm.watch("color")}
