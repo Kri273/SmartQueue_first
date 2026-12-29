@@ -63,6 +63,15 @@ export function useDashboardWorkspace(selectedDate, language) {
     setWorkspace((current) => (current ? { ...current, user } : current));
   }
 
+  function updateWorkspaceWorkingHours(employeeId, workingHours) {
+    setWorkspace((current) => current && ({
+      ...current,
+      employees: current.employees.map((employee) =>
+        employee.id === employeeId ? { ...employee, workingHours } : employee,
+      ),
+    }));
+  }
+
   return {
     workspace,
     loading,
@@ -73,5 +82,6 @@ export function useDashboardWorkspace(selectedDate, language) {
     reloadVersion,
     refreshWorkspace,
     updateWorkspaceUser,
+    updateWorkspaceWorkingHours,
   };
 }

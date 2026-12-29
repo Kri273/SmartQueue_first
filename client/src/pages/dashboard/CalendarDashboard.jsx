@@ -24,6 +24,7 @@ import { CalendarOverview } from "./components/CalendarOverview.jsx";
 import { DashboardAccountMenu } from "./components/DashboardAccountMenu.jsx";
 import { DashboardIcon } from "./components/DashboardIcon.jsx";
 import { DashboardNotifications } from "./components/DashboardNotifications.jsx";
+import { ModalFrame } from "./components/DashboardPrimitives.jsx";
 import { PublicPageSettings } from "./components/PublicPageSettings.jsx";
 import { useDashboardSidebar } from "./hooks/useDashboardSidebar.js";
 import { useDashboardWorkspace } from "./hooks/useDashboardWorkspace.js";
@@ -304,6 +305,7 @@ function CalendarDashboard() {
     reloadVersion,
     refreshWorkspace,
     updateWorkspaceUser,
+    updateWorkspaceWorkingHours,
   } = useDashboardWorkspace(selectedDate, language);
   const [actionError, setActionError] = useState("");
   const [notice, setNotice] = useState("");
@@ -312,6 +314,8 @@ function CalendarDashboard() {
   const [selectedBooking, setSelectedBooking] = useState(null);
   const [availabilityResult, setAvailabilityResult] = useState(null);
   const [selectedEmployeeId, setSelectedEmployeeId] = useState("");
+  const [pendingHoursLeave, setPendingHoursLeave] = useState(null);
+  const allowHoursUnload = useRef(false);
   const [employeeFilter, setEmployeeFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState("all");
 
@@ -484,6 +488,18 @@ function CalendarDashboard() {
     resolver: zodResolver(workingHoursSchema),
     defaultValues: { days: getWorkingDays(null) },
   });
+  const { isDirty: workingHoursDirty, isSubmitting: workingHoursSubmitting } = workingForm.formState;
+
+  useEffect(() => {
+    if (page !== "availability" || !workingHoursDirty) return undefined;
+    const warnBeforeUnload = (event) => {
+      if (allowHoursUnload.current) return;
+      event.preventDefault();
+      event.returnValue = true;
+    };
+    window.addEventListener("beforeunload", warnBeforeUnload);
+    return () => window.removeEventListener("beforeunload", warnBeforeUnload);
+  }, [page, workingHoursDirty]);
 
   const employees = useMemo(
     () => workspace?.employees ?? [],
@@ -512,14 +528,6 @@ function CalendarDashboard() {
     () => services.filter((service) => service.isActive),
     [services],
   );
-  const resolvedEmployeeId = employees.some(
-    (employee) => employee.id === selectedEmployeeId,
-  )
-    ? selectedEmployeeId
-    : (employees[0]?.id ?? "");
-  const selectedEmployee = employees.find(
-    (employee) => employee.id === resolvedEmployeeId,
-  );
   const selectedServiceId = useWatch({
     control: bookingForm.control,
     name: "serviceId",
@@ -531,10 +539,6 @@ function CalendarDashboard() {
   const bookingDate = useWatch({
     control: bookingForm.control,
     name: "date",
-  });
-  const selectedWorkingDays = useWatch({
-    control: workingForm.control,
-    name: "days",
   });
   const availableBookingEmployees = useMemo(
     () =>
@@ -645,10 +649,6 @@ function CalendarDashboard() {
     showBookingForm,
   ]);
 
-  const { reset: resetWorkingHours } = workingForm;
-  useEffect(() => {
-    resetWorkingHours({ days: getWorkingDays(selectedEmployee) });
-  }, [resetWorkingHours, selectedEmployee]);
 
   const filteredBookings = useMemo(
     () =>
@@ -702,10 +702,24 @@ function CalendarDashboard() {
     return Math.min(100, Math.round((bookedMinutes / availableMinutes) * 100));
   }, [bookings, employees, rangeEnd, rangeStart]);
 
-  const setView = (nextPage) => {
-    setActionError("");
-    setNotice("");
-    setPage(nextPage);
+  const leaveWorkingHours = (proceed) => {
+    if (page === "availability" && workingHoursSubmitting) return;
+    if (page === "availability" && workingHoursDirty) {
+      setPendingHoursLeave({ proceed });
+    } else {
+      proceed();
+    }
+  };
+
+  const setView = (nextPage, afterNavigate) => {
+    const navigate = () => {
+      setActionError("");
+      setNotice("");
+      setPage(nextPage);
+      afterNavigate?.();
+    };
+    if (nextPage === page) navigate();
+    else leaveWorkingHours(navigate);
   };
 
   const openNewBooking = () => {
@@ -903,16 +917,27 @@ function CalendarDashboard() {
         })),
       );
     const saved = await executeAction(
-      () =>
-        dashboardRequest(
-          `/dashboard/employees/${resolvedEmployeeId}/working-hours`,
+      async () => {
+        const { workingHours } = await dashboardRequest(
+          `/dashboard/employees/${selectedEmployeeId}/working-hours`,
           { method: "PUT", body: { businessId: business.id, intervals } },
-        ),
+        );
+        updateWorkspaceWorkingHours(selectedEmployeeId, workingHours);
+      },
       t.hoursSaved,
     );
-    if (saved) workingForm.reset({ days: getWorkingDays(selectedEmployee) });
+    if (saved) workingForm.reset({ days });
     return saved;
   });
+
+  const confirmHoursLeave = async (save) => {
+    const { proceed } = pendingHoursLeave;
+    const canLeave = !save || await saveWorkingHours();
+    setPendingHoursLeave(null);
+    if (!canLeave) return;
+    if (!save) workingForm.reset();
+    proceed();
+  };
 
   const updateBookingStatus = async (booking, status, onError) => {
     const saved = await executeAction(
@@ -937,10 +962,11 @@ function CalendarDashboard() {
       t.changesSaved,
     );
 
-  const signOut = () => {
+  const signOut = () => leaveWorkingHours(() => {
+    allowHoursUnload.current = true;
     window.localStorage.removeItem("smartQueueToken");
     window.location.assign("/login");
-  };
+  });
   const updateProfile = (user) => {
     updateWorkspaceUser(user);
   };
@@ -1061,10 +1087,7 @@ function CalendarDashboard() {
                 getTimeLabel={getTimeLabel}
                 language={language}
                 timezone={localTimezone}
-                onBookingClick={(booking) => {
-                  setView("bookings");
-                  setSelectedBooking(booking);
-                }}
+                onBookingClick={(booking) => setView("bookings", () => setSelectedBooking(booking))}
                 t={t}
               />
             )}
@@ -1212,8 +1235,7 @@ function CalendarDashboard() {
               saving={saving}
               saveEmployee={saveEmployee}
               saveService={saveService}
-              selectedWorkingDays={selectedWorkingDays}
-              resolvedEmployeeId={resolvedEmployeeId}
+              leaveWorkingHours={leaveWorkingHours}
               resetWorkingHours={workingForm.reset}
               saveWorkingHours={saveWorkingHours}
               services={services}
@@ -1279,6 +1301,30 @@ function CalendarDashboard() {
           t={t}
           updateBookingStatus={updateBookingStatus}
         />
+      )}
+
+      {pendingHoursLeave && (
+        <ModalFrame
+          className="availability-hours-leave-modal"
+          titleId="availability-hours-leave-title"
+          title={t.unsavedWorkingHours}
+          subtitle={t.unsavedWorkingHoursHelp}
+          closeLabel={t.close}
+          onClose={() => setPendingHoursLeave(null)}
+          saving={workingHoursSubmitting}
+        >
+          <div className="availability-inline-actions availability-hours-leave-actions">
+            <button type="button" className="availability-inline-cancel" disabled={workingHoursSubmitting} onClick={() => setPendingHoursLeave(null)}>
+              {t.keepEditingHours}
+            </button>
+            <button type="button" className="availability-inline-cancel" disabled={workingHoursSubmitting} onClick={() => confirmHoursLeave(false)}>
+              {t.discardWorkingHours}
+            </button>
+            <button type="button" className="availability-inline-save" disabled={workingHoursSubmitting} onClick={() => confirmHoursLeave(true)}>
+              {workingHoursSubmitting ? t.saving : t.saveWorkingHoursAndLeave}
+            </button>
+          </div>
+        </ModalFrame>
       )}
     </div>
   );

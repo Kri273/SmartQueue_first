@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { useFieldArray } from "react-hook-form";
 import { resizeProfileImage } from "../../../utils/profileImage.js";
 import { DashboardIcon } from "./DashboardIcon.jsx";
@@ -32,8 +32,8 @@ function orderWorkingDays(days, language) {
   const firstDay = language === "et" ? 1 : 0;
   return [...days].sort(
     (left, right) =>
-      (left.dayOfWeek - firstDay + 7) % 7 -
-      (right.dayOfWeek - firstDay + 7) % 7,
+      ((left.dayOfWeek - firstDay + 7) % 7) -
+      ((right.dayOfWeek - firstDay + 7) % 7),
   );
 }
 
@@ -50,7 +50,10 @@ function getEmployeeInitials(name) {
 
 function getScheduleSummary(employee, format, locale, t, language) {
   const groupedDays = new Map();
-  for (const day of orderWorkingDays(getEmployeeWorkingDays(employee), language)) {
+  for (const day of orderWorkingDays(
+    getEmployeeWorkingDays(employee),
+    language,
+  )) {
     if (!day.intervals.length) continue;
     const weekday = new Date(Date.UTC(2026, 0, 4 + day.dayOfWeek));
     const label = format(weekday, "EEE", { locale });
@@ -92,143 +95,222 @@ function InlineScheduleDay({
   locale,
   language,
   t,
-  canManage,
   isEditing,
   saving,
   workingForm,
-  onEdit,
-  onCancel,
-  onSave,
 }) {
   const fieldName = `days.${day.dayOfWeek}.intervals`;
-  const { fields, append, remove } = useFieldArray({
+  const { fields, append, remove, replace } = useFieldArray({
     control: workingForm.control,
     name: fieldName,
   });
+  const isWorkingDay = fields.length > 0;
+  const [copyTargets, setCopyTargets] = useState(null);
+  const copyTitleId = useId();
   const weekday = new Date(Date.UTC(2026, 0, 4 + day.dayOfWeek));
   const dayLabel = format(weekday, "EEEE", { locale });
-  const shownIntervals = isEditing
-    ? fields.map((field) => ({
-        startTime: field.startTime,
-        endTime: field.endTime,
-      }))
-    : day.intervals;
-  const intervalLabel = shownIntervals.length
-    ? shownIntervals
-        .map(({ startTime, endTime }) => `${startTime}–${endTime}`)
-        .join(", ")
-    : t.closed;
+  const copyTitle = t.copyWeekdayHours(dayLabel);
+  const destinationDays = copyTargets === null
+    ? []
+    : orderWorkingDays(workingForm.getValues("days"), language)
+        .map(({ dayOfWeek }) => dayOfWeek)
+        .filter((dayOfWeek) => dayOfWeek !== day.dayOfWeek);
+
+  function applyWeekdayCopy() {
+    if (!copyTargets?.length) return;
+
+    const sourceIntervals = workingForm.getValues(fieldName);
+    const draftDays = workingForm.getValues("days");
+
+    const nextDays = draftDays.map((draftDay) => {
+      if (!copyTargets.includes(draftDay.dayOfWeek)) return draftDay;
+
+      return {
+        ...draftDay,
+        intervals: sourceIntervals.map((interval) => ({ ...interval })),
+      };
+    });
+
+    workingForm.reset({ days: nextDays }, { keepDefaultValues: true });
+    setCopyTargets(null);
+  }
+
+  if (!isEditing) {
+    return (
+      <div className="availability-schedule-day">
+        <strong>{dayLabel}</strong>
+        <span className="availability-closed-text">
+          {day.intervals.map(({ startTime, endTime }) => `${startTime}–${endTime}`).join(", ") || t.closed}
+        </span>
+      </div>
+    );
+  }
 
   return (
-    <div className={`availability-schedule-day${isEditing ? " is-editing" : ""}`}>
-      <strong>{dayLabel}</strong>
-      {isEditing ? (
-        <form className="availability-inline-hours-form" onSubmit={onSave}>
-          <div className="availability-inline-intervals">
-            {fields.map((field, intervalIndex) => {
+    <div className={`availability-schedule-day is-editing${isWorkingDay ? "" : " is-closed"}`}>
+      <label className="availability-weekday-label">
+        <span className="availability-day-switch">
+          <input
+            type="checkbox"
+            role="switch"
+            aria-label={`${dayLabel} – ${t.workingHoursTitle}`}
+            checked={isWorkingDay}
+            disabled={saving}
+            onChange={(event) => {
+              if (event.target.checked) {
+                replace([{ startTime: "09:00", endTime: "17:00" }]);
+              } else {
+                replace([]);
+                setCopyTargets(null);
+              }
+            }}
+          />
+          <span className="availability-day-switch-track" aria-hidden="true" />
+        </span>
+        <strong>{dayLabel}</strong>
+      </label>
+
+      <div className="availability-weekday-controls">
+        <div className="availability-inline-intervals">
+          {isWorkingDay ? (
+            fields.map((field, intervalIndex) => {
               const intervalErrors =
                 workingForm.formState.errors.days?.[day.dayOfWeek]?.intervals?.[
                   intervalIndex
                 ];
               return (
-              <span className="availability-inline-interval" key={field.id}>
-                <input
-                  type="time"
-                  lang={language === "et" ? "et-EE" : "en-GB"}
-                  aria-label={`${dayLabel} ${t.startTime} ${intervalIndex + 1}`}
-                  {...workingForm.register(
-                    `${fieldName}.${intervalIndex}.startTime`,
-                  )}
-                  disabled={saving}
-                />
-                <span>–</span>
-                <input
-                  type="time"
-                  lang={language === "et" ? "et-EE" : "en-GB"}
-                  aria-label={`${dayLabel} ${t.endTime} ${intervalIndex + 1}`}
-                  {...workingForm.register(
-                    `${fieldName}.${intervalIndex}.endTime`,
-                  )}
-                  disabled={saving}
-                />
-                {fields.length > 1 && (
-                  <button
-                    type="button"
-                    className="availability-inline-remove"
-                    aria-label={`${t.removeInterval}: ${dayLabel}`}
-                    onClick={() => remove(intervalIndex)}
+                <span className="availability-inline-interval" key={field.id}>
+                  <input
+                    type="time"
+                    lang={language === "et" ? "et-EE" : "en-GB"}
+                    aria-label={`${dayLabel} ${t.startTime} ${intervalIndex + 1}`}
+                    {...workingForm.register(
+                      `${fieldName}.${intervalIndex}.startTime`,
+                    )}
                     disabled={saving}
-                  >
-                    <DashboardIcon name="trash" />
-                  </button>
-                )}
-                {intervalErrors?.startTime && (
-                  <small className="field-error" role="alert">
-                    {intervalErrors.startTime.message}
-                  </small>
-                )}
-                {intervalErrors?.endTime && (
-                  <small className="field-error" role="alert">
-                    {intervalErrors.endTime.message}
-                  </small>
-                )}
-              </span>
+                  />
+                  <span>–</span>
+                  <input
+                    type="time"
+                    lang={language === "et" ? "et-EE" : "en-GB"}
+                    aria-label={`${dayLabel} ${t.endTime} ${intervalIndex + 1}`}
+                    {...workingForm.register(
+                      `${fieldName}.${intervalIndex}.endTime`,
+                    )}
+                    disabled={saving}
+                  />
+                  {fields.length > 1 && (
+                    <button
+                      type="button"
+                      className="availability-inline-remove"
+                      aria-label={`${t.removeInterval}: ${dayLabel} ${intervalIndex + 1}`}
+                      title={t.removeInterval}
+                      onClick={() => remove(intervalIndex)}
+                      disabled={saving}
+                    >
+                      <DashboardIcon name="trash" />
+                    </button>
+                  )}
+                  {intervalErrors?.startTime && (
+                    <small className="field-error" role="alert">
+                      {intervalErrors.startTime.message}
+                    </small>
+                  )}
+                  {intervalErrors?.endTime && (
+                    <small className="field-error" role="alert">
+                      {intervalErrors.endTime.message}
+                    </small>
+                  )}
+                </span>
               );
-            })}
+            })
+          ) : (
+            <span className="availability-closed-text">{t.closed}</span>
+          )}
+        </div>
+
+        {isWorkingDay && (
+          <div className="availability-weekday-actions">
             <button
               type="button"
               className="availability-inline-add"
-              onClick={() =>
-                append(
-                  shownIntervals.length
-                    ? {
-                        startTime: "13:00",
-                        endTime: "17:00",
-                      }
-                    : { startTime: "09:00", endTime: "17:00" },
-                )
-              }
+              onClick={() => append({ startTime: "", endTime: "" })}
               disabled={saving}
+              aria-label={t.addInterval}
+              title={t.addInterval}
             >
               <DashboardIcon name="add" />
-              {t.addInterval}
+            </button>
+            <button
+              type="button"
+              className="availability-weekday-copy"
+              disabled={saving}
+              aria-haspopup="dialog"
+              aria-label={copyTitle}
+              title={copyTitle}
+              onClick={() => setCopyTargets([])}
+            >
+              <DashboardIcon name="copy" />
             </button>
           </div>
-          <span className="availability-inline-actions">
-            <button
-              type="button"
-              className="availability-inline-cancel"
-              onClick={onCancel}
-              disabled={saving}
-            >
+        )}
+      </div>
+
+      {isWorkingDay && copyTargets !== null && (
+        <ModalFrame
+          className="availability-weekday-copy-modal"
+          titleId={copyTitleId}
+          title={copyTitle}
+          closeLabel={t.close}
+          onClose={() => setCopyTargets(null)}
+          saving={saving}
+        >
+          <fieldset className="availability-weekday-copy-options" disabled={saving}>
+            <legend className="sr-only">{t.weekday}</legend>
+            <label className="availability-weekday-copy-all">
+              <input
+                type="checkbox"
+                checked={copyTargets.length === destinationDays.length}
+                onChange={(event) => setCopyTargets(event.target.checked ? destinationDays : [])}
+              />
+              {t.selectAllWeekdays}
+              <span className="availability-weekday-copy-count">
+                {t.selectedWeekdays(copyTargets.length, destinationDays.length)}
+              </span>
+            </label>
+            <div className="availability-weekday-copy-days">
+              {destinationDays.map((dayOfWeek) => (
+                <label key={dayOfWeek}>
+                  <input
+                    type="checkbox"
+                    checked={copyTargets.includes(dayOfWeek)}
+                    onChange={(event) => {
+                      const checked = event.target.checked;
+                      setCopyTargets((current) =>
+                        checked
+                          ? [...current, dayOfWeek]
+                          : current.filter((value) => value !== dayOfWeek),
+                      );
+                    }}
+                  />
+                  {format(
+                    new Date(Date.UTC(2026, 0, 4 + dayOfWeek)),
+                    "EEEE",
+                    { locale },
+                  )}
+                </label>
+              ))}
+            </div>
+          </fieldset>
+          <div className="availability-inline-actions">
+            <button type="button" className="availability-inline-cancel" onClick={() => setCopyTargets(null)}>
               {t.cancel}
             </button>
-            <button
-              type="submit"
-              className="availability-inline-save"
-              disabled={saving}
-            >
-              {saving ? t.saving : t.saveChanges}
+            <button type="button" className="availability-inline-save" disabled={!copyTargets.length || saving} onClick={applyWeekdayCopy}>
+              {t.applyHoursCopy}
             </button>
-          </span>
-        </form>
-      ) : (
-        <div className="availability-schedule-day-value">
-          {canManage ? (
-            <button
-              type="button"
-              className="availability-time-edit-trigger"
-              aria-label={`${t.edit}: ${dayLabel}`}
-              onClick={onEdit}
-              disabled={saving}
-            >
-              <span>{intervalLabel}</span>
-              <DashboardIcon name="edit" />
-            </button>
-          ) : (
-            <span className="availability-closed-text">{intervalLabel}</span>
-          )}
-        </div>
+          </div>
+        </ModalFrame>
       )}
     </div>
   );
@@ -258,11 +340,11 @@ export function AvailabilityPage(props) {
     employeeForm,
     format,
     language,
+    leaveWorkingHours,
     locale,
     saving,
     saveEmployee,
     saveService,
-    selectedWorkingDays,
     resetWorkingHours,
     saveWorkingHours,
     services,
@@ -275,7 +357,6 @@ export function AvailabilityPage(props) {
   const [expandedEmployeeId, setExpandedEmployeeId] = useState("");
   const [modal, setModal] = useState(null);
   const [photoError, setPhotoError] = useState("");
-  const [inlineEditingDay, setInlineEditingDay] = useState(null);
   const [copyFromEmployeeId, setCopyFromEmployeeId] = useState("");
   const [copiedScheduleEmployeeId, setCopiedScheduleEmployeeId] = useState("");
 
@@ -343,25 +424,14 @@ export function AvailabilityPage(props) {
     setModal(null);
   };
 
-  const startInlineEdit = (employee, dayOfWeek) => {
-    setSelectedEmployeeId(employee.id);
-    if (copiedScheduleEmployeeId !== employee.id) {
-      resetWorkingHours({ days: getEmployeeWorkingDays(employee) });
-    }
-    setCopiedScheduleEmployeeId("");
-    setInlineEditingDay({ employeeId: employee.id, dayOfWeek });
-  };
-
-  const cancelInlineEdit = (employee) => {
-    resetWorkingHours({ days: getEmployeeWorkingDays(employee) });
-    setInlineEditingDay(null);
+  const cancelInlineEdit = () => {
+    resetWorkingHours();
     setCopiedScheduleEmployeeId("");
   };
 
   const submitInlineEdit = async (event) => {
     const saved = await saveWorkingHours(event);
     if (saved) {
-      setInlineEditingDay(null);
       setCopiedScheduleEmployeeId("");
     }
   };
@@ -602,26 +672,24 @@ export function AvailabilityPage(props) {
                 getEmployeeWorkingDays(employee),
                 language,
               );
+              const isExpanded = expandedEmployeeId === employee.id;
               return (
                 <details
                   className="employee-schedule-card"
                   key={employee.id}
-                  open={expandedEmployeeId === employee.id}
-                  onToggle={(event) => {
-                    if (event.currentTarget.open) {
-                      setExpandedEmployeeId(employee.id);
+                  open={isExpanded}
+                >
+                  <summary className="employee-schedule-summary" onClick={(event) => {
+                    event.preventDefault();
+                    leaveWorkingHours(() => {
+                      setExpandedEmployeeId(isExpanded ? "" : employee.id);
+                      if (isExpanded) return;
                       setSelectedEmployeeId(employee.id);
-                      setInlineEditingDay(null);
+                      resetWorkingHours({ days: getEmployeeWorkingDays(employee) });
                       setCopyFromEmployeeId("");
                       setCopiedScheduleEmployeeId("");
-                    } else {
-                      setExpandedEmployeeId((current) =>
-                        current === employee.id ? "" : current,
-                      );
-                    }
-                  }}
-                >
-                  <summary className="employee-schedule-summary">
+                    });
+                  }}>
                     <EmployeeAvatar employee={employee} />
                     <span className="settings-list-main">
                       <strong>{employee.name}</strong>
@@ -640,103 +708,95 @@ export function AvailabilityPage(props) {
                       className="employee-schedule-chevron"
                     />
                   </summary>
-                  <div className="employee-schedule-content">
-                    {canManage && employees.length > 1 && (
-                      <div className="availability-schedule-copy">
-                        <label>
-                          <span>{t.copyHoursFrom}</span>
-                          <span className="dashboard-filter-control">
-                            <select
-                              value={copyFromEmployeeId}
-                              onChange={(event) =>
-                                setCopyFromEmployeeId(event.target.value)
+                  {isExpanded && (
+                    <form
+                      className="employee-schedule-content"
+                      onSubmit={submitInlineEdit}
+                    >
+                      {canManage && employees.length > 1 && (
+                        <div className="availability-schedule-copy">
+                          <label>
+                            <span>{t.copyHoursFrom}</span>
+                            <span className="dashboard-filter-control">
+                              <select
+                                value={copyFromEmployeeId}
+                                onChange={(event) =>
+                                  setCopyFromEmployeeId(event.target.value)
+                                }
+                              >
+                                <option value="">{t.selectEmployee}</option>
+                                {employees
+                                  .filter((other) => other.id !== employee.id)
+                                  .map((other) => (
+                                    <option key={other.id} value={other.id}>
+                                      {other.name}
+                                    </option>
+                                  ))}
+                              </select>
+                              <DashboardIcon name="chevronDown" />
+                            </span>
+                          </label>
+                          <button
+                            type="button"
+                            className="primary-button compact-action-button"
+                            disabled={!copyFromEmployeeId || saving}
+                            onClick={() => {
+                              const source = employees.find(
+                                (other) => other.id === copyFromEmployeeId,
+                              );
+                              if (source) {
+                                resetWorkingHours({
+                                  days: getEmployeeWorkingDays(source),
+                                }, { keepDefaultValues: true });
+                                setCopiedScheduleEmployeeId(employee.id);
                               }
-                            >
-                              <option value="">{t.selectEmployee}</option>
-                              {employees
-                                .filter((other) => other.id !== employee.id)
-                                .map((other) => (
-                                  <option key={other.id} value={other.id}>
-                                    {other.name}
-                                  </option>
-                                ))}
-                            </select>
-                            <DashboardIcon name="chevronDown" />
-                          </span>
-                        </label>
-                        <button
-                          type="button"
-                          className="primary-button compact-action-button"
-                          disabled={!copyFromEmployeeId || saving}
-                          onClick={() => {
-                            const source = employees.find(
-                              (other) => other.id === copyFromEmployeeId,
-                            );
-                            if (source) {
-                              setInlineEditingDay(null);
-                              resetWorkingHours({
-                                days: getEmployeeWorkingDays(source),
-                              });
-                              setCopiedScheduleEmployeeId(employee.id);
-                            }
-                          }}
-                        >
-                          <DashboardIcon name="copy" />
-                          {t.copyHours}
-                        </button>
+                            }}
+                          >
+                            <DashboardIcon name="copy" />
+                            {t.copyHours}
+                          </button>
+                        </div>
+                      )}
+                      {copiedScheduleEmployeeId === employee.id && (
+                        <p className="availability-copy-notice" role="status">{t.scheduleCopied}</p>
+                      )}
+
+                      <div className="availability-schedule-details">
+                        {days.map((day) => (
+                          <InlineScheduleDay
+                            key={day.dayOfWeek}
+                            day={day}
+                            format={format}
+                            locale={locale}
+                            language={language}
+                            t={t}
+                            isEditing={canManage}
+                            saving={saving}
+                            workingForm={workingForm}
+                          />
+                        ))}
                       </div>
-                    )}
-                    {copiedScheduleEmployeeId === employee.id && (
-                      <form
-                        className="availability-copy-save"
-                        onSubmit={submitInlineEdit}
-                      >
-                        <span>{t.scheduleCopied}</span>
-                        <button
-                          type="button"
-                          className="availability-inline-cancel"
-                          onClick={() => cancelInlineEdit(employee)}
-                          disabled={saving}
-                        >
-                          {t.cancel}
-                        </button>
-                        <button
-                          type="submit"
-                          className="availability-inline-save"
-                          disabled={saving}
-                        >
-                          {saving ? t.saving : t.saveChanges}
-                        </button>
-                      </form>
-                    )}
-                    <div className="availability-schedule-details">
-                      {(copiedScheduleEmployeeId === employee.id
-                        ? orderWorkingDays(selectedWorkingDays, language)
-                        : days
-                      ).map((day) => (
-                        <InlineScheduleDay
-                          key={day.dayOfWeek}
-                          day={day}
-                          format={format}
-                          locale={locale}
-                          language={language}
-                          t={t}
-                          canManage={canManage}
-                          saving={saving}
-                          workingForm={workingForm}
-                          isEditing={
-                            inlineEditingDay?.employeeId === employee.id &&
-                            inlineEditingDay?.dayOfWeek === day.dayOfWeek
-                          }
-                          onEdit={() =>
-                            startInlineEdit(employee, day.dayOfWeek)
-                          }
-                          onCancel={() => cancelInlineEdit(employee)}
-                          onSave={submitInlineEdit}
-                        />
-                      ))}
-                    </div>
-                  </div>
+                      {canManage && (
+                        <div className="availability-inline-actions availability-weekly-actions">
+                          <button
+                            type="button"
+                            className="availability-inline-cancel"
+                            onClick={cancelInlineEdit}
+                            disabled={saving}
+                          >
+                            {t.cancel}
+                          </button>
+                          <button
+                            type="submit"
+                            className="availability-inline-save"
+                            disabled={saving}
+                          >
+                            {saving ? t.saving : t.saveChanges}
+                          </button>
+                        </div>
+                      )}
+                    </form>
+                  )}
                 </details>
               );
             })}
@@ -750,7 +810,11 @@ export function AvailabilityPage(props) {
         <ModalFrame
           className="availability-modal"
           titleId="availability-employee-title"
-          title={modal.employee ? `${t.edit} · ${modal.employee.name}` : t.addEmployee}
+          title={
+            modal.employee
+              ? `${t.edit} · ${modal.employee.name}`
+              : t.addEmployee
+          }
           closeLabel={t.cancel}
           onClose={closeModal}
           saving={saving}
