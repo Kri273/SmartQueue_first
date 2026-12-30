@@ -578,9 +578,11 @@ test("Availability keeps add actions and staff cards usable at 320px", async ({
   const summaryCenters = await aligned(summary.locator(":scope > *"));
   expect(Math.max(...summaryCenters) - Math.min(...summaryCenters)).toBeLessThan(2);
   await summary.click();
-  const day = schedule.locator(".availability-schedule-day").first();
-  const dayCenters = await aligned(day.locator(":scope > *"));
-  expect(Math.max(...dayCenters) - Math.min(...dayCenters)).toBeLessThan(2);
+  const days = schedule.locator(".availability-schedule-day");
+  await expect(days).toHaveCount(7);
+  const [firstDay, secondDay] = await Promise.all([days.nth(0).boundingBox(), days.nth(1).boundingBox()]);
+  expect(firstDay.x).toBe(secondDay.x);
+  expect(secondDay.y).toBeGreaterThanOrEqual(firstDay.y + firstDay.height);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
 
   await page.setViewportSize({ width: 1280, height: 900 });
@@ -589,7 +591,7 @@ test("Availability keeps add actions and staff cards usable at 320px", async ({
   }
 });
 
-test("availability settings allow adding multiple work intervals", async ({
+test("weekly working hours save split shifts, closed days, and copies to selected days", async ({
   page,
 }) => {
   await openDashboard(page);
@@ -599,66 +601,114 @@ test("availability settings allow adding multiple work intervals", async ({
   ).toBeVisible();
 
   const employeeSchedule = page.locator(".employee-schedule-card").first();
-  await expect(employeeSchedule.locator(".working-hours-row")).toHaveCount(0);
   await employeeSchedule.locator("summary").click();
   const scheduleDays = employeeSchedule.locator(".availability-schedule-day");
+  await expect(scheduleDays).toHaveCount(7);
   await expect(scheduleDays.first()).toContainText("esmaspäev");
   await expect(scheduleDays.last()).toContainText("pühapäev");
-  await expect(scheduleDays.first()).toContainText("09:00–12:00, 13:00–17:00");
-  const inlineSaveRequest = page.waitForRequest(
-    (request) =>
-      request.url().includes("/working-hours") && request.method() === "PUT",
-  );
-  await scheduleDays.first().getByRole("button", { name: /Muuda/ }).click();
-  await page.getByLabel("Esmaspäev Algus 1").fill("08:30");
-  await page.getByLabel("Esmaspäev Lõpp 1").fill("12:00");
-  await page.getByRole("button", { name: "Salvesta", exact: true }).click();
-  const inlineRequest = await inlineSaveRequest;
-  expect(
-    inlineRequest
-      .postDataJSON()
-      .intervals.filter((interval) => interval.dayOfWeek === 1)
-      .map(({ startTime, endTime }) => [startTime, endTime]),
-  ).toEqual([
-    ["08:30", "12:00"],
-    ["13:00", "17:00"],
-  ]);
-
   await page.getByLabel("Keel: English").click();
   await expect(scheduleDays.first()).toContainText("Sunday");
   await expect(scheduleDays.last()).toContainText("Saturday");
   await page.getByLabel("Language: Eesti").click();
+
+  const monday = scheduleDays.first();
+  await expect(monday.getByLabel(/esmaspäev Algus 2/i)).toHaveValue("13:00");
+  await monday.getByLabel(/esmaspäev Algus 1/i).fill("08:30");
+  const copy = monday.getByRole("button", { name: /Kopeeri tööajad/ });
+  await copy.click();
+  const dialog = page.getByRole("dialog", { name: /Kopeeri tööajad/ });
+  await expect(dialog.getByRole("button", { name: "Rakenda" })).toBeDisabled();
+  await dialog.getByRole("checkbox", { name: "Vali kõik päevad" }).check();
+  await expect(dialog.getByRole("checkbox", { checked: true })).toHaveCount(7);
+  await page.keyboard.press("Escape");
+  await expect(copy).toBeFocused();
+  await copy.click();
+  await dialog.getByRole("checkbox", { name: /^teisipäev$/i }).check();
+  await dialog.getByRole("checkbox", { name: /^laupäev$/i }).check();
+  await dialog.getByRole("button", { name: "Rakenda" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(copy).toBeFocused();
+  await expect(employeeSchedule.getByLabel(/teisipäev Algus 1/i)).toHaveValue("08:30");
+  await expect(employeeSchedule.getByLabel(/laupäev Algus 2/i)).toHaveValue("13:00");
+  await employeeSchedule.getByLabel(/teisipäev Lõpp 2/i).fill("16:30");
+  await employeeSchedule.getByRole("switch", { name: /reede/i }).click();
+
   const sunday = scheduleDays.last();
-  await sunday.getByRole("button", { name: /Muuda/ }).click();
   const sundayInputs = sunday.locator("input[type='time']");
   await expect(sundayInputs).toHaveCount(2);
   await sunday.getByRole("button", { name: /Lisa tööaeg/ }).click();
   await expect(sundayInputs).toHaveCount(4);
+  await expect(sundayInputs.nth(2)).toHaveValue("");
   await sundayInputs.nth(1).fill("12:00");
   await sundayInputs.nth(2).fill("13:00");
   await sundayInputs.nth(3).fill("17:00");
-  const inlineSaveButton = sunday.getByRole("button", {
+  const saveButton = employeeSchedule.getByRole("button", {
     name: "Salvesta",
     exact: true,
   });
-  const saveButtonBox = await inlineSaveButton.boundingBox();
-  expect(saveButtonBox.width).toBeLessThan(160);
-  expect(saveButtonBox.height).toBeLessThan(44);
   const saveRequest = page.waitForRequest(
     (request) =>
       request.url().includes("/working-hours") && request.method() === "PUT",
   );
-  await inlineSaveButton.click();
+  await saveButton.click();
   const request = await saveRequest;
   const intervals = request.postDataJSON().intervals;
-  expect(
-    intervals
-      .filter((interval) => interval.dayOfWeek === 0)
-      .map(({ startTime, endTime }) => [startTime, endTime]),
-  ).toEqual([
-    ["09:00", "12:00"],
-    ["13:00", "17:00"],
-  ]);
+  const hours = (day) => intervals.filter(({ dayOfWeek }) => dayOfWeek === day)
+    .map(({ startTime, endTime }) => [startTime, endTime]);
+  expect(hours(0)).toEqual([["09:00", "12:00"], ["13:00", "17:00"]]);
+  expect(hours(1)).toEqual([["08:30", "12:00"], ["13:00", "17:00"]]);
+  expect(hours(2)).toEqual([["08:30", "12:00"], ["13:00", "16:30"]]);
+  expect(hours(5)).toEqual([]);
+  expect(hours(6)).toEqual(hours(1));
+});
+
+test("unsaved working hours can be kept, discarded, or saved before leaving", async ({ page }) => {
+  const workspace = makeWorkspace();
+  workspace.employees.push({ id: "second-employee", name: "Second Employee", isActive: true, workingHours: [] });
+  await openDashboard(page, workspace);
+  const saves = [];
+  await page.route(`**/api/dashboard/employees/${employeeId}/working-hours`, async (route) => {
+    const { intervals } = route.request().postDataJSON();
+    saves.push(intervals);
+    const workingHours = intervals.map(({ dayOfWeek, startTime, endTime }, index) => ({
+      id: `saved-hours-${index}`, employeeId, dayOfWeek,
+      startTime: `1970-01-01T${startTime}:00.000Z`, endTime: `1970-01-01T${endTime}:00.000Z`,
+    }));
+    workspace.employees[0].workingHours = workingHours;
+    await route.fulfill({ json: { workingHours } });
+  });
+
+  const navigation = page.locator(".dashboard-navigation");
+  await navigation.getByRole("button", { name: "Saadavus" }).click();
+  const schedules = page.locator(".employee-schedule-card");
+  const first = schedules.first();
+  const second = schedules.last();
+  await first.locator("summary").click();
+  const start = first.getByLabel(/esmaspäev Algus 1/i);
+  await start.fill("08:15");
+  const prompt = page.getByRole("dialog", { name: "Salvestamata tööajad" });
+  await navigation.getByRole("button", { name: "Broneeringud" }).click();
+  await expect(prompt).toBeVisible();
+  await prompt.getByRole("button", { name: "Jätka muutmist" }).click();
+  await expect(start).toHaveValue("08:15");
+
+  await second.locator("summary").click();
+  await prompt.getByRole("button", { name: "Loobu muudatustest" }).click();
+  await expect(second.getByRole("switch").first()).toBeVisible();
+  await first.locator("summary").click();
+  await expect(start).toHaveValue("09:00");
+  expect(saves).toHaveLength(0);
+
+  await start.fill("08:45");
+  const refresh = page.waitForResponse((response) => response.url().includes("/api/dashboard?") && response.ok());
+  await page.getByLabel("Keel: English").click();
+  await refresh;
+  await expect(first.getByLabel("Monday Start 1")).toHaveValue("08:45");
+  await navigation.getByRole("button", { name: "Bookings" }).click();
+  await page.getByRole("dialog", { name: "Unsaved working hours" }).getByRole("button", { name: "Save and leave" }).click();
+  await expect(navigation.getByRole("button", { name: "Bookings" })).toHaveAttribute("aria-current", "page");
+  expect(saves).toHaveLength(1);
+  expect(saves[0]).toContainEqual({ dayOfWeek: 1, startTime: "08:45", endTime: "12:00" });
 });
 
 test("customer page settings are visible in the dashboard and persist", async ({
@@ -797,9 +847,12 @@ test("employee and service descriptions can be edited and employees removed", as
     .selectOption("employee-test");
   await expect(copyHours).toBeEnabled();
   await copyHours.click();
-  await expect(kaisaSchedule.locator(".availability-schedule-day").first()).toContainText(
-    "09:00–12:00, 13:00–17:00",
-  );
+  await expect(kaisaSchedule.getByLabel(/esmaspäev Algus 1/i)).toHaveValue("09:00");
+  await expect(kaisaSchedule.getByLabel(/esmaspäev Algus 2/i)).toHaveValue("13:00");
+  await kaisaSchedule.locator("summary").click();
+  const unsavedHours = page.getByRole("dialog", { name: "Salvestamata tööajad" });
+  await expect(unsavedHours).toBeVisible();
+  await unsavedHours.getByRole("button", { name: "Jätka muutmist" }).click();
   const copiedScheduleRequest = page.waitForRequest(
     (request) =>
       request.url().includes("/working-hours") && request.method() === "PUT",
